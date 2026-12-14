@@ -1,17 +1,87 @@
 {
   "name": "waifu-frontend",
   "version": "0.1.0",
-  "description": "Avatar VRM sempre in primo piano per l'assistente sofIA",
+  "description": "Assistente vocale con avatar 3D sempre in primo piano",
   "main": "main.js",
   "private": true,
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.6.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "electron": "^45.7.0"
-  }
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "sofIA",
+  "homepage": "https://github.com/danielecorte/sofia",
+  "author": {
+    "name": "danielecorte",
+    "email": "danielecorte@users.noreply.github.com"
+  },
+  "build": {
+    "appId": "com.github.danielecorte.sofia",
+    "productName": "sofIA",
+    "artifactName": "sofIA-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "../dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "preload-setup.js",
+      "renderer/**",
+      "assets/**",
+      "package.json",
+      {
+        "from": "node_modules/three/examples/jsm",
+        "to": "node_modules/three/examples/jsm",
+        "filter": [
+          "**/*"
+        ]
+      },
+      "!models/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist/sofia-backend",
+        "to": "backend"
+      },
+      {
+        "from": "assets/icon-512.png",
+        "to": "icon.png"
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "assets/icon-512.png",
+      "executableName": "sofia",
+      "synopsis": "Assistente vocale con avatar 3D",
+      "maintainer": "danielecorte <danielecorte@users.noreply.github.com>",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "sofIA",
+      "runAfterFinish": true
+    }
+  },
+  "desktopName": "sofia.desktop"
 }

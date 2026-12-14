@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-PROJECT_DIR = BACKEND_DIR.parent
+from .paths import (  # noqa: F401 (riesportati per gli altri moduli)
+    BACKEND_DIR, CONFIG_FILE, DATA_DIR, ENV_FILE, EXAMPLE_CONFIG, INSTALLED, MODELS_BASE, MODELS_DIR, PROJECT_DIR,
+)
 
 DEFAULTS: dict[str, Any] = {
     "assistant": {
@@ -82,15 +84,15 @@ def _merge(base: dict, override: dict) -> dict:
 
 
 def resolve_path(p: str) -> Path:
-    """I percorsi relativi nel config sono relativi alla cartella backend/."""
+    """I percorsi relativi nel config ("models/...") partono da backend/ (o dalla cartella dati)."""
     path = Path(p).expanduser()
-    return path if path.is_absolute() else BACKEND_DIR / path
+    return path if path.is_absolute() else MODELS_BASE / path
 
 
 def load_env_file() -> None:
     """Carica le variabili dal file .env del progetto (es. ANTHROPIC_API_KEY),
     senza sovrascrivere quelle già impostate nell'ambiente."""
-    env_file = PROJECT_DIR / ".env"
+    env_file = ENV_FILE
     if not env_file.exists():
         return
     for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -102,9 +104,12 @@ def load_env_file() -> None:
 
 
 def load_config() -> dict[str, Any]:
-    cfg_file = PROJECT_DIR / "config.yaml"
+    cfg_file = CONFIG_FILE
+    if not cfg_file.exists() and INSTALLED:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(EXAMPLE_CONFIG, cfg_file)
     if not cfg_file.exists():
-        cfg_file = PROJECT_DIR / "config.example.yaml"
+        cfg_file = EXAMPLE_CONFIG
         print(f"[config] config.yaml non trovato, uso {cfg_file.name}")
     with open(cfg_file, encoding="utf-8") as f:
         user = yaml.safe_load(f) or {}

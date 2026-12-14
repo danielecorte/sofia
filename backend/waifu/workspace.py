@@ -19,9 +19,9 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from .config import PROJECT_DIR
+from .config import DATA_DIR
 
-STATE_FILE = PROJECT_DIR / "workspace.json"
+STATE_FILE = DATA_DIR / "workspace.json"
 BACKUP_DIR = ".sofia-backup"
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", BACKUP_DIR, ".idea", ".vscode"}
 MAX_READ_CHARS = 60_000

@@ -121,3 +121,21 @@ html, body {
   font-size: 11px;
 }
 #folder:empty { display: none; }
+
+/* Maniglia per ridimensionare: compare quando il mouse è sulla finestra. */
+#resize-grip {
+  position: fixed;
+  right: 2px;
+  bottom: 2px;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.2s;
+  background:
+    linear-gradient(135deg, transparent 0 46%, rgba(224, 69, 123, 0.9) 46% 54%, transparent 54% 64%,
+      rgba(224, 69, 123, 0.9) 64% 72%, transparent 72% 82%, rgba(224, 69, 123, 0.9) 82% 90%, transparent 90%);
+  border-radius: 0 0 6px 0;
+  z-index: 20;
+}
+body.hover #resize-grip, #resize-grip.active { opacity: 1; }

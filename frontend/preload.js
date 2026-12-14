@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('waifu', {
   isDirectory: (p) => ipcRenderer.invoke('is-dir', p),
   htmlToPdf: (html) => ipcRenderer.invoke('html-to-pdf', html),
   moveBy: (dx, dy) => ipcRenderer.send('move-by', dx, dy),
+  resizeBy: (dh) => ipcRenderer.send('resize-by', dh),
+  resizeScale: (factor) => ipcRenderer.send('resize-scale', factor),
   ignoreMouse: (ignore) => ipcRenderer.send('ignore-mouse', ignore),
   contextMenu: () => ipcRenderer.send('context-menu'),
   focusInput: () => ipcRenderer.send('focus-input'),

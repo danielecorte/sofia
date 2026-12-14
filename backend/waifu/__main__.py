@@ -1,15 +1,44 @@
-"""Avvio del backend: python -m waifu"""
+"""Avvio del backend: python -m waifu  (oppure: python -m waifu profile|setup|verify-key)"""
 from __future__ import annotations
 
 import asyncio
 import sys
 import threading
 
-from .config import load_config, load_env_file
-from .server import Bridge
+
+def _exit_with_parent():
+    """Se Electron si chiude di colpo (crash, kill), il backend non deve restare in giro."""
+    import os
+    import time
+
+    parent = os.getppid()
+    try:
+        import psutil
+    except ImportError:
+        return
+    while True:
+        time.sleep(2)
+        if not psutil.pid_exists(parent) or os.getppid() != parent:
+            print("[backend] il programma principale è terminato: esco")
+            os._exit(0)
 
 
 def main():
+    # Electron legge l'output in UTF-8; su Windows la console userebbe cp1252 (l'eseguibile
+    # congelato ignora PYTHONIOENCODING).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    if len(sys.argv) > 1:  # comandi della procedura guidata
+        from .setup_cli import run
+
+        sys.exit(run(sys.argv[1:]))
+
+    from .config import load_config, load_env_file
+    from .server import Bridge
+
     load_env_file()
     cfg = load_config()
     bridge = Bridge(cfg["server"]["host"], int(cfg["server"]["port"]))
@@ -27,6 +56,7 @@ def main():
         assistant.run()
 
     threading.Thread(target=start_assistant, daemon=True, name="assistente").start()
+    threading.Thread(target=_exit_with_parent, daemon=True, name="padre").start()
     try:
         asyncio.run(bridge.serve_forever())
     except KeyboardInterrupt:

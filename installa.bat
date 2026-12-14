@@ -1,5 +1,5 @@
 @echo off
-rem Installazione su Windows: apre l'installer grafico. Richiede Python 3.10+ (con tcl/tk, incluso di serie).
+rem Installazione dai sorgenti su Windows: apre l'installer grafico. Richiede Python 3.10+ (con tcl/tk, incluso di serie).
 cd /d "%~dp0"
 set "PYW="
 where pyw >nul 2>nul && set "PYW=pyw -3"

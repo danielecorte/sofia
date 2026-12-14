@@ -1,15 +1,23 @@
-// Processo principale Electron: finestra trasparente sempre in primo piano,
-// icona nella tray, avvio automatico del backend Python.
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session } = require('electron');
+// Processo principale Electron: finestra trasparente sempre in primo piano, icona nella tray,
+// avvio del backend e procedura guidata (primo avvio e "Impostazioni…").
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const MODELS_DIR = path.join(__dirname, 'models');
 const WS_URL = process.env.WAIFU_WS_URL || 'ws://127.0.0.1:8765';
 const IS_LINUX = process.platform === 'linux';
+const IS_WIN = process.platform === 'win32';
+// App installata (setup .exe, AppImage, .deb): backend congelato nelle risorse e dati dell'utente
+// nella sua cartella dati. Dai sorgenti: Python del venv e file nella cartella del progetto.
+// SOFIA_DATA_DIR, dai sorgenti, simula l'app installata con quella cartella dati (utile per le prove).
+const PACKAGED = app.isPackaged;
+const SEPARATE_DATA = PACKAGED || !!process.env.SOFIA_DATA_DIR;
+const DATA_DIR = PACKAGED ? app.getPath('userData') : process.env.SOFIA_DATA_DIR || ROOT;
+const AVATAR_DIR = SEPARATE_DATA ? path.join(DATA_DIR, 'avatar') : path.join(__dirname, 'models');
+const MIN_HEIGHT = 220;
 
 // Su Linux le finestre trasparenti richiedono le "transparent visuals" (X11 + compositor).
 if (IS_LINUX) {
@@ -18,10 +26,12 @@ if (IS_LINUX) {
 }
 
 let win = null;
+let setupWin = null;
 let tray = null;
 let backend = null;
 let quitting = false;
 let cursorTimer = null;
+let micOn = true;
 
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 
@@ -35,8 +45,7 @@ function loadWindowState() {
 
 function saveWindowState() {
   if (!win || win.isDestroyed()) return;
-  const [x, y] = win.getPosition();
-  const [width, height] = win.getSize();
+  const { x, y, width, height } = win.getBounds();
   try {
     fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
     fs.writeFileSync(stateFile(), JSON.stringify({ x, y, width, height }));
@@ -49,44 +58,86 @@ function saveWindowState() {
 
 function pythonPath() {
   const venv = path.join(ROOT, 'backend', '.venv');
-  return process.platform === 'win32'
-    ? path.join(venv, 'Scripts', 'python.exe')
-    : path.join(venv, 'bin', 'python');
+  return IS_WIN ? path.join(venv, 'Scripts', 'python.exe') : path.join(venv, 'bin', 'python');
+}
+
+// Comando del backend: eseguibile congelato (app installata) o `python -m waifu` (sorgenti).
+function backendCommand(args = []) {
+  const env = { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' };
+  if (PACKAGED) {
+    const exe = path.join(process.resourcesPath, 'backend', IS_WIN ? 'sofia-backend.exe' : 'sofia-backend');
+    env.SOFIA_DATA_DIR = DATA_DIR;
+    return { cmd: exe, args, cwd: path.dirname(exe), env };
+  }
+  if (SEPARATE_DATA) env.SOFIA_DATA_DIR = DATA_DIR;
+  return { cmd: pythonPath(), args: ['-m', 'waifu', ...args], cwd: path.join(ROOT, 'backend'), env };
 }
 
 function startBackend() {
-  if (process.env.WAIFU_NO_BACKEND === '1') return; // backend avviato a mano
-  const py = pythonPath();
-  if (!fs.existsSync(py)) {
-    console.error(`Python del backend non trovato in ${py}: esegui prima lo script di installazione.`);
+  if (process.env.WAIFU_NO_BACKEND === '1' || quitting || backend) return; // backend avviato a mano
+  const { cmd, args, cwd, env } = backendCommand();
+  if (!fs.existsSync(cmd)) {
+    console.error(`Backend non trovato in ${cmd}: esegui prima l'installazione.`);
     return;
   }
-  backend = spawn(py, ['-m', 'waifu'], {
-    cwd: path.join(ROOT, 'backend'),
-    stdio: ['ignore', 'inherit', 'inherit'],
-    env: { ...process.env, PYTHONUNBUFFERED: '1' },
-  });
-  backend.on('exit', (code) => {
+  const proc = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+  backend = proc;
+  proc.on('exit', (code) => {
     console.log(`Backend terminato (codice ${code})`);
-    backend = null;
-    if (!quitting) setTimeout(startBackend, 3000); // riavvio automatico
+    if (backend === proc) backend = null;
+    if (!quitting && !proc.stopped) setTimeout(startBackend, 3000); // riavvio automatico se si blocca
   });
 }
 
 function stopBackend() {
-  if (backend) {
-    backend.kill();
-    backend = null;
-  }
+  if (!backend) return Promise.resolve();
+  const proc = backend;
+  backend = null;
+  proc.stopped = true;
+  return new Promise((resolve) => {
+    proc.once('exit', resolve);
+    proc.kill();
+    setTimeout(resolve, 4000);
+  });
 }
 
-// ---------------------------------------------------------------- finestra
+// Esegue un comando della procedura guidata (profile, setup, verify-key) passando `input` su stdin
+// (la chiave non va mai sulla riga di comando). onLine riceve ogni riga di stdout.
+function runBackendTool(args, input, onLine) {
+  return new Promise((resolve, reject) => {
+    const { cmd, args: full, cwd, env } = backendCommand(args);
+    if (!fs.existsSync(cmd)) return reject(new Error(`backend non trovato in ${cmd}`));
+    const proc = spawn(cmd, full, { cwd, env, windowsHide: true });
+    let out = '';
+    let err = '';
+    let buf = '';
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (d) => {
+      out += d;
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (line && onLine) onLine(line);
+      }
+    });
+    proc.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+    proc.on('error', reject);
+    proc.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(lastLine(err) || `codice ${code}`))));
+    proc.stdin.end(input || '');
+  });
+}
+
+const lastLine = (s) => s.trim().split('\n').pop() || '';
+
+// ---------------------------------------------------------------- avatar: finestra
 
 function createWindow() {
   const area = screen.getPrimaryDisplay().workArea;
   const saved = loadWindowState();
-  const width = saved.width || 420;
-  const height = saved.height || 640;
+  const height = Math.max(MIN_HEIGHT, Math.min(saved.height || 640, area.height));
+  const width = Math.round(height * (420 / 640));
   const onScreen =
     saved.x !== undefined &&
     screen.getAllDisplays().some((d) => {
@@ -102,7 +153,7 @@ function createWindow() {
     transparent: true,
     backgroundColor: '#00000000',
     frame: false,
-    resizable: false,
+    resizable: false, // le finestre trasparenti non si ridimensionano dai bordi: c'è la maniglia
     hasShadow: false,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -114,18 +165,22 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.setAlwaysOnTop(true, 'floating');
+  keepOnTop();
   win.setVisibleOnAllWorkspaces(true);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   if (process.env.WAIFU_DEBUG === '1') {
     win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}] ${e.message} (${e.sourceId}:${e.lineNumber})`));
   }
 
+  // Sempre in primo piano: alcuni sistemi lo tolgono quando un'altra finestra prende il fuoco.
+  win.on('blur', keepOnTop);
+  win.on('show', keepOnTop);
+  win.on('always-on-top-changed', (_e, onTop) => { if (!onTop) setTimeout(keepOnTop, 100); });
   win.on('moved', saveWindowState);
   win.on('close', (e) => {
     if (!quitting) {
       e.preventDefault();
-      win.hide();
+      hideAvatar();
     }
   });
 
@@ -138,82 +193,275 @@ function createWindow() {
   }, 50);
 }
 
-// ---------------------------------------------------------------- impostazioni
-
-let settingsProc = null;
-
-function openSettings() {
-  // Riapre l'installer grafico in modalità impostazioni (chiave, avatar, voce, nome, avvio automatico).
-  // Usa il Python del venv: ha tkinter come quello di sistema da cui è stato creato.
-  if (settingsProc) return;
-  const py = process.platform === 'win32'
-    ? path.join(ROOT, 'backend', '.venv', 'Scripts', 'pythonw.exe')
-    : pythonPath();
-  settingsProc = spawn(py, [path.join(ROOT, 'installer', 'installa_gui.py'), '--impostazioni'], {
-    cwd: ROOT,
-    stdio: 'ignore',
-  });
-  settingsProc.on('error', (e) => { console.error('Impossibile aprire le impostazioni:', e); settingsProc = null; });
-  settingsProc.on('exit', (code) => {
-    settingsProc = null;
-    if (code !== 0 || quitting) return; // annullato
-    // Nuove impostazioni salvate: chiude il backend (il gestore di 'exit' lo riavvia) e ricarica l'avatar.
-    stopBackend();
-    if (win && !win.isDestroyed()) win.webContents.reload();
-  });
+function keepOnTop() {
+  if (win && !win.isDestroyed() && win.isVisible()) win.setAlwaysOnTop(true, 'floating');
 }
 
-// ---------------------------------------------------------------- tray
+function showAvatar() {
+  if (!win || win.isDestroyed()) return;
+  win.showInactive();
+  keepOnTop();
+  updateTray();
+}
+
+function hideAvatar() {
+  if (!win || win.isDestroyed()) return;
+  win.hide();
+  updateTray();
+}
+
+// Ridimensiona tenendo fermo l'angolo in alto a sinistra e le proporzioni della finestra.
+function resizeAvatar(height) {
+  if (!win || win.isDestroyed()) return;
+  const b = win.getBounds();
+  const area = screen.getDisplayMatching(b).workArea;
+  const h = Math.round(Math.max(MIN_HEIGHT, Math.min(height, area.height)));
+  const w = Math.round(h * (b.width / b.height));
+  if (h === b.height) return;
+  // Su Linux una finestra non ridimensionabile ha dimensioni minime e massime bloccate.
+  win.setResizable(true);
+  win.setBounds({ x: b.x, y: b.y, width: w, height: h });
+  win.setResizable(false);
+  clearTimeout(resizeAvatar.saveTimer);
+  resizeAvatar.saveTimer = setTimeout(saveWindowState, 400);
+}
+
+// ---------------------------------------------------------------- tray e menu
 
 function trayIcon() {
-  const file = path.join(__dirname, 'assets', 'icon.png');
-  const img = nativeImage.createFromPath(file);
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png'));
   return img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 22, height: 22 });
 }
 
 function buildMenu() {
+  const visible = win && !win.isDestroyed() && win.isVisible();
   return Menu.buildFromTemplate([
-    { label: 'Parla adesso', click: () => win.webContents.send('tray', 'wake') },
-    { label: 'Scrivi un messaggio', click: () => { win.show(); win.focus(); win.webContents.send('tray', 'text'); } },
+    { label: 'Parla adesso', click: () => { showAvatar(); win.webContents.send('tray', 'wake'); } },
+    { label: 'Scrivi un messaggio', click: () => { showAvatar(); win.focus(); win.webContents.send('tray', 'text'); } },
     { label: 'Interrompi', click: () => win.webContents.send('tray', 'stop') },
     { type: 'separator' },
-    {
-      label: 'Mostra / nascondi',
-      click: () => (win.isVisible() ? win.hide() : win.showInactive()),
-    },
-    {
-      label: 'Sempre in primo piano',
-      type: 'checkbox',
-      checked: true,
-      click: (item) => win.setAlwaysOnTop(item.checked, 'floating'),
-    },
+    visible ? { label: 'Nascondi', click: hideAvatar } : { label: 'Mostra', click: showAvatar },
     {
       label: 'Microfono attivo',
       type: 'checkbox',
-      checked: true,
-      click: (item) => win.webContents.send('tray', item.checked ? 'mic-on' : 'mic-off'),
+      checked: micOn,
+      click: (item) => { micOn = item.checked; win.webContents.send('tray', micOn ? 'mic-on' : 'mic-off'); },
     },
+    { label: 'Dimensione originale', click: () => resizeAvatar(640) },
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
-    { label: 'Impostazioni…', click: openSettings },
+    { label: 'Impostazioni…', click: () => openSetup(false) },
     { type: 'separator' },
     { label: 'Esci', click: () => { quitting = true; app.quit(); } },
   ]);
 }
 
+function updateTray() {
+  if (tray && !tray.isDestroyed()) tray.setContextMenu(buildMenu());
+}
+
 function createTray() {
   tray = new Tray(trayIcon());
   tray.setToolTip('sofIA');
-  tray.setContextMenu(buildMenu());
-  tray.on('click', () => (win.isVisible() ? win.hide() : win.showInactive()));
+  updateTray();
+  tray.on('click', () => (win.isVisible() ? hideAvatar() : showAvatar()));
 }
 
-// ---------------------------------------------------------------- IPC
+// ---------------------------------------------------------------- avvio automatico
+
+function linuxAutostartFile() {
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(base, 'autostart', 'sofia.desktop');
+}
+
+function launcherCommand() {
+  if (process.env.APPIMAGE) return [process.env.APPIMAGE]; // AppImage: il file scaricato
+  if (PACKAGED) return [process.execPath]; // .deb / setup di Windows
+  return IS_WIN ? [process.execPath, __dirname] : [path.join(ROOT, 'avvia.sh')];
+}
+
+// L'AppImage si monta in una cartella temporanea: l'icona va copiata in un posto stabile.
+function autostartIcon() {
+  if (!PACKAGED) return path.join(__dirname, 'assets', 'icon-512.png');
+  const dest = path.join(DATA_DIR, 'icon.png');
+  try {
+    fs.copyFileSync(path.join(process.resourcesPath, 'icon.png'), dest);
+    return dest;
+  } catch {
+    return 'sofia';
+  }
+}
+
+function getAutostart() {
+  if (IS_LINUX) return fs.existsSync(linuxAutostartFile());
+  const [exe, ...args] = launcherCommand();
+  return app.getLoginItemSettings({ path: exe, args }).openAtLogin;
+}
+
+function setAutostart(enabled) {
+  if (!IS_LINUX) {
+    const [exe, ...args] = launcherCommand();
+    app.setLoginItemSettings({ openAtLogin: enabled, path: exe, args });
+    return;
+  }
+  const file = linuxAutostartFile();
+  if (!enabled) {
+    fs.rmSync(file, { force: true });
+    return;
+  }
+  const q = (s) => `"${s.replace(/(["`$\\])/g, '\\$1')}"`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, [
+    '[Desktop Entry]', 'Type=Application', 'Name=sofIA', 'Comment=Assistente vocale con avatar 3D',
+    `Exec=${launcherCommand().map(q).join(' ')}`,
+    `Icon=${autostartIcon()}`,
+    'Terminal=false', 'X-GNOME-Autostart-enabled=true', 'X-GNOME-Autostart-Delay=5', '',
+  ].join('\n'));
+}
+
+// ---------------------------------------------------------------- procedura guidata
+
+function hasAvatar() {
+  try {
+    return fs.readdirSync(AVATAR_DIR).some((f) => f.toLowerCase().endsWith('.vrm'));
+  } catch {
+    return false;
+  }
+}
+
+const isConfigured = () => fs.existsSync(path.join(DATA_DIR, 'config.yaml')) && hasAvatar();
+
+function openSetup(firstRun) {
+  if (setupWin && !setupWin.isDestroyed()) {
+    setupWin.show();
+    setupWin.focus();
+    return;
+  }
+  setupWin = new BrowserWindow({
+    width: 720,
+    height: 660,
+    minWidth: 620,
+    minHeight: 600,
+    title: firstRun ? 'Benvenuto in sofIA' : 'sofIA: impostazioni',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#fbf7fa',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-setup.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  setupWin.removeMenu();
+  setupWin.setupMode = firstRun ? 'first-run' : 'settings';
+  setupWin.loadFile(path.join(__dirname, 'renderer', 'setup.html'));
+  setupWin.once('ready-to-show', () => setupWin.show());
+  setupWin.on('closed', () => {
+    setupWin = null;
+    // Primo avvio chiuso senza finire: se manca la configurazione non c'è niente da mostrare.
+    if (firstRun && !win && !quitting) app.quit();
+  });
+}
+
+function senderIsSetup(e) {
+  return setupWin && !setupWin.isDestroyed() && e.sender === setupWin.webContents;
+}
+
+function setupHandle(channel, fn) {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (!senderIsSetup(e)) throw new Error('non consentito');
+    return fn(e, ...args);
+  });
+}
+
+setupHandle('setup:info', async () => {
+  const profile = JSON.parse(await runBackendTool(['profile']));
+  return { ...profile, mode: setupWin.setupMode, autostart: getAutostart(), platform: process.platform, dataDir: DATA_DIR };
+});
+
+setupHandle('setup:pick-model', async () => {
+  const r = await dialog.showOpenDialog(setupWin, {
+    title: 'Scegli un modello VRM',
+    filters: [{ name: 'Modelli VRM', extensions: ['vrm'] }],
+    properties: ['openFile'],
+  });
+  if (r.canceled || !r.filePaths.length) return null;
+  const file = r.filePaths[0];
+  const fd = fs.openSync(file, 'r');
+  const head = Buffer.alloc(4);
+  fs.readSync(fd, head, 0, 4, 0);
+  fs.closeSync(fd);
+  if (head.toString('latin1') !== 'glTF') throw new Error('Il file scelto non è un modello VRM valido.');
+  return file;
+});
+
+setupHandle('setup:verify-key', async (_e, key) => {
+  if (typeof key !== 'string') throw new Error('chiave non valida');
+  return JSON.parse(await runBackendTool(['verify-key'], key));
+});
+
+setupHandle('setup:open-keys-page', () => shell.openExternal('https://platform.claude.com/settings/keys'));
+
+setupHandle('setup:run', async (e, opts) => {
+  const req = {
+    name: String(opts.name || ''),
+    avatar: String(opts.avatar || ''),
+    model: String(opts.model || ''),
+    voice: String(opts.voice || ''),
+  };
+  if (typeof opts.key === 'string') req.key = opts.key; // assente = mantieni la chiave salvata
+  const send = (ev) => { if (!e.sender.isDestroyed()) e.sender.send('setup:event', ev); };
+  let result = null;
+  try {
+    await runBackendTool(['setup'], JSON.stringify(req), (line) => {
+      let ev;
+      try { ev = JSON.parse(line); } catch { ev = { event: 'log', text: line }; }
+      if (ev.event === 'done' || ev.event === 'error') result = ev;
+      send(ev);
+    });
+  } catch (err) {
+    if (!result) send({ event: 'error', message: err.message });
+    return { ok: false };
+  }
+  try {
+    setAutostart(!!opts.autostart);
+  } catch (err) {
+    send({ event: 'log', text: `Avvio automatico non impostato: ${err.message}` });
+  }
+  return { ok: result?.event === 'done' };
+});
+
+setupHandle('setup:finish', async () => {
+  const mode = setupWin.setupMode;
+  setupWin.destroy();
+  setupWin = null;
+  if (!isConfigured()) {
+    if (!win) app.quit();
+    return;
+  }
+  if (mode === 'first-run' || !win) {
+    startApp();
+  } else {
+    // Nuove impostazioni: riavvia il backend (nome, voce, chiave) e ricarica l'avatar.
+    await stopBackend();
+    startBackend();
+    win.webContents.reload();
+    showAvatar();
+  }
+});
+
+// ---------------------------------------------------------------- IPC dell'avatar
+
+function fromAvatar(e) {
+  return win && !win.isDestroyed() && e.sender === win.webContents;
+}
 
 ipcMain.handle('get-config', () => {
   let model = null;
   try {
-    const files = fs.readdirSync(MODELS_DIR).filter((f) => f.toLowerCase().endsWith('.vrm')).sort();
-    if (files.length) model = path.join(MODELS_DIR, files[0]);
+    const files = fs.readdirSync(AVATAR_DIR).filter((f) => f.toLowerCase().endsWith('.vrm')).sort();
+    if (files.length) model = path.join(AVATAR_DIR, files[0]);
   } catch {}
   return { wsUrl: WS_URL, model, platform: process.platform };
 });
@@ -226,13 +474,13 @@ ipcMain.handle('read-model', (_e, file) => {
 });
 
 ipcMain.handle('import-model', (_e, name, data) => {
-  // Modello trascinato sulla finestra: lo copia in models/ e lo rende quello predefinito.
+  // Modello trascinato sulla finestra: lo copia nella cartella degli avatar e lo rende quello predefinito.
   if (typeof name !== 'string' || !name.toLowerCase().endsWith('.vrm')) throw new Error('Serve un file .vrm');
-  fs.mkdirSync(MODELS_DIR, { recursive: true });
-  for (const f of fs.readdirSync(MODELS_DIR)) {
-    if (f.toLowerCase().endsWith('.vrm')) fs.renameSync(path.join(MODELS_DIR, f), path.join(MODELS_DIR, f + '.bak'));
+  fs.mkdirSync(AVATAR_DIR, { recursive: true });
+  for (const f of fs.readdirSync(AVATAR_DIR)) {
+    if (f.toLowerCase().endsWith('.vrm')) fs.renameSync(path.join(AVATAR_DIR, f), path.join(AVATAR_DIR, f + '.bak'));
   }
-  const dest = path.join(MODELS_DIR, path.basename(name));
+  const dest = path.join(AVATAR_DIR, path.basename(name));
   fs.writeFileSync(dest, Buffer.from(data));
   return dest;
 });
@@ -266,40 +514,59 @@ ipcMain.handle('html-to-pdf', async (_e, html) => {
   }
 });
 
-ipcMain.on('move-by', (_e, dx, dy) => {
-  if (!win) return;
+ipcMain.on('move-by', (e, dx, dy) => {
+  if (!fromAvatar(e)) return;
   const [x, y] = win.getPosition();
   win.setPosition(Math.round(x + dx), Math.round(y + dy));
 });
 
-ipcMain.on('ignore-mouse', (_e, ignore) => {
+// Maniglia nell'angolo: dh = pixel in più (o in meno) di altezza. Ctrl+rotellina: factor.
+ipcMain.on('resize-by', (e, dh) => {
+  if (!fromAvatar(e) || !Number.isFinite(dh)) return;
+  resizeAvatar(win.getBounds().height + dh);
+});
+ipcMain.on('resize-scale', (e, factor) => {
+  if (!fromAvatar(e) || !Number.isFinite(factor) || factor <= 0) return;
+  resizeAvatar(win.getBounds().height * factor);
+});
+
+ipcMain.on('ignore-mouse', (e, ignore) => {
   // Click-through sulle zone trasparenti: "forward" funziona solo su Windows/macOS.
-  if (!win || IS_LINUX) return;
+  if (!fromAvatar(e) || IS_LINUX) return;
   win.setIgnoreMouseEvents(!!ignore, { forward: true });
 });
 
-ipcMain.on('context-menu', () => buildMenu().popup({ window: win }));
+ipcMain.on('context-menu', (e) => { if (fromAvatar(e)) buildMenu().popup({ window: win }); });
 
-ipcMain.on('focus-input', () => {
-  if (!win) return;
+ipcMain.on('focus-input', (e) => {
+  if (!fromAvatar(e)) return;
   win.show();
   win.focus();
 });
 
 // ---------------------------------------------------------------- avvio
 
+function startApp() {
+  startBackend();
+  if (!win) createWindow();
+  if (!tray) createTray();
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.whenReady().then(() => {
+    if (!isConfigured()) {
+      openSetup(true); // primo avvio: chiave, avatar, voce, nome, avvio automatico
+      return;
+    }
     // Piccolo ritardo: su Linux evita lo sfondo nero delle finestre trasparenti.
-    setTimeout(() => {
-      startBackend();
-      createWindow();
-      createTray();
-    }, IS_LINUX ? 400 : 0);
+    setTimeout(startApp, IS_LINUX ? 400 : 0);
   });
-  app.on('second-instance', () => win && win.show());
+  app.on('second-instance', () => {
+    if (setupWin && !setupWin.isDestroyed()) setupWin.focus();
+    else showAvatar();
+  });
   app.on('before-quit', () => {
     quitting = true;
     clearInterval(cursorTimer);

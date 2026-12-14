@@ -23,7 +23,7 @@ from typing import Optional
 import numpy as np
 
 from .audio import FRAME_MS, SAMPLE_RATE, SileroVad
-from .config import BACKEND_DIR, resolve_path
+from .config import MODELS_DIR, resolve_path
 
 
 @dataclass
@@ -134,7 +134,7 @@ class WhisperWakeWord:
             print(f"[wake] carico Whisper '{ww['whisper_model']}' per la wake word...")
             self.model = WhisperModel(
                 ww["whisper_model"], device="cpu", compute_type="int8",
-                download_root=str(BACKEND_DIR / "models" / "whisper"),
+                download_root=str(MODELS_DIR / "whisper"),
             )
 
     def transcribe(self, audio: np.ndarray) -> str:

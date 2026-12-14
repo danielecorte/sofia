@@ -500,6 +500,39 @@ window.addEventListener('mouseup', () => {
   drag = null;
 });
 
+// Ridimensiona: trascina la maniglia nell'angolo in basso a destra, oppure Ctrl + rotellina.
+const grip = $('resize-grip');
+let sizing = null;
+grip.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  sizing = { y: e.screenY, x: e.screenX };
+  grip.classList.add('active');
+});
+window.addEventListener('mousemove', (e) => {
+  if (!sizing) return;
+  // Segue il movimento più ampio: in diagonale, in basso o a destra.
+  const dy = e.screenY - sizing.y;
+  const dx = (e.screenX - sizing.x) * (window.innerHeight / window.innerWidth);
+  const dh = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+  if (Math.abs(dh) < 2) return;
+  window.waifu.resizeBy(Math.round(dh));
+  sizing = { y: e.screenY, x: e.screenX };
+});
+window.addEventListener('mouseup', () => {
+  sizing = null;
+  grip.classList.remove('active');
+});
+window.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  window.waifu.resizeScale(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+}, { passive: false });
+document.addEventListener('mouseenter', () => document.body.classList.add('hover'));
+document.addEventListener('mouseleave', () => document.body.classList.remove('hover'));
+window.addEventListener('mousemove', () => document.body.classList.add('hover'));
+
 let clickTimer = null;
 function onAvatarClick() {
   // Aspetta un attimo per distinguere il clic singolo dal doppio clic.
@@ -571,8 +604,8 @@ if (cfg.platform !== 'linux') {
   const pixel = new Uint8Array(4);
   let ignoring = false;
   window.addEventListener('mousemove', (e) => {
-    if (drag) return;
-    const overUi = e.target.closest('#bubble, #text-form, #status');
+    if (drag || sizing) return;
+    const overUi = e.target.closest('#bubble, #text-form, #status, #resize-grip');
     let transparent = false;
     if (!overUi) {
       const x = Math.floor(e.clientX * window.devicePixelRatio);

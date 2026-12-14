@@ -1,0 +1,150 @@
+"""Comandi per la procedura guidata (eseguiti da Electron o dall'installer da sorgenti).
+
+    python -m waifu profile       -> stampa le scelte attuali (JSON)
+    python -m waifu verify-key    <- chiave su stdin             -> {"ok": true|false|null, "message": ...}
+    python -m waifu setup         <- JSON su stdin               -> eventi JSON, uno per riga
+
+JSON di `setup`: {"name": "Sofia", "avatar": "female|male|custom", "model": "/percorso.vrm",
+"voice": "female|male", "key": "sk-ant-..."}; senza "key" la chiave salvata resta com'è.
+La chiave arriva sempre da stdin, mai dalla riga di comando.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from . import profile
+from .paths import MODELS_DIR
+
+
+def emit(event: str, **data) -> None:
+    print(json.dumps({"event": event, **data}, ensure_ascii=False), flush=True)
+
+
+def log(text: str) -> None:
+    emit("log", text=text)
+
+
+def download_whisper() -> None:
+    from faster_whisper.utils import download_model
+
+    from .config import load_config
+
+    cfg = load_config()
+    sizes = {cfg["stt"]["model"]}
+    if cfg["wake_word"].get("engine", "whisper") == "whisper":
+        sizes.add(cfg["wake_word"]["whisper_model"])
+    for size in sorted(sizes):
+        log(f"modello Whisper '{size}'")
+        download_model(size, cache_dir=str(MODELS_DIR / "whisper"))
+
+
+def cmd_setup() -> int:
+    req = json.loads(sys.stdin.read() or "{}")
+    name = " ".join(str(req.get("name", "Sofia")).split())
+    avatar = req.get("avatar", "female")
+    voice = avatar if avatar in profile.AVATARS else req.get("voice", "female")
+    if not profile.valid_name(name):
+        emit("error", message="Nome non valido: da 1 a 20 lettere, spazi, apostrofi o trattini.")
+        return 1
+    if avatar not in (*profile.AVATARS, "custom") or voice not in profile.VOICES:
+        emit("error", message="Scelta di avatar o voce non valida.")
+        return 1
+    key = req.get("key")
+
+    steps = [
+        ("Scarico la voce", lambda: profile.download_voices(voice, log)),
+        ("Scarico il riconoscimento vocale (Whisper)", download_whisper),
+        ("Preparo l'avatar", lambda: profile.install_model(
+            Path(req.get("model", "")) if avatar == "custom" else profile.fetch_stock_avatar(avatar, log), log)),
+        ("Salvo le impostazioni", lambda: notes.extend(profile.apply_profile(name, voice))),
+    ]
+    if key is not None:
+        steps.append(("Salvo la chiave", lambda: profile.write_key(str(key).strip())))
+    notes: list[str] = []
+    title = ""
+    try:
+        for i, (title, fn) in enumerate(steps):
+            emit("step", index=i, total=len(steps) + 1, title=title)
+            fn()
+        emit("step", index=len(steps), total=len(steps) + 1, title="Verifico la API key")
+        saved = profile.read_key()
+        status = profile.verify_key(saved) if saved else (None, "Nessuna chiave: accedi con «ant auth login».")
+        log(status[1])
+    except Exception as e:  # noqa: BLE001
+        emit("error", message=f"{title}: {e}")
+        return 1
+    emit("done", notes=notes, key={"ok": status[0], "message": status[1]})
+    return 0
+
+
+def cmd_verify_key() -> int:
+    key = sys.stdin.read().strip() or profile.read_key()
+    if not key:
+        print(json.dumps({"ok": False, "message": "Inserisci prima la chiave."}, ensure_ascii=False))
+        return 0
+    ok, msg = profile.verify_key(key)
+    print(json.dumps({"ok": ok, "message": msg}, ensure_ascii=False))
+    return 0
+
+
+def cmd_selftest() -> int:
+    """Controlla il pacchetto: librerie native, dati inclusi e, se ci sono le voci, una sintesi vera."""
+    import importlib
+    import tempfile
+
+    results, ok = {}, True
+    for mod in ("numpy", "sounddevice", "ctranslate2", "faster_whisper", "onnxruntime", "kokoro_onnx",
+                "piper", "anthropic", "websockets", "yaml", "psutil", "pptx", "docx", "markdown"):
+        try:
+            importlib.import_module(mod)
+            results[mod] = "ok"
+        except Exception as e:  # noqa: BLE001
+            results[mod], ok = f"ERRORE: {e}", False
+    try:  # i modelli di documento devono essere inclusi nel pacchetto
+        import docx
+        import pptx
+
+        with tempfile.TemporaryDirectory() as d:
+            pptx.Presentation().save(f"{d}/t.pptx")
+            docx.Document().save(f"{d}/t.docx")
+        results["documenti"] = "ok"
+    except Exception as e:  # noqa: BLE001
+        results["documenti"], ok = f"ERRORE: {e}", False
+    try:
+        import faster_whisper.vad as vad
+
+        vad.get_vad_model()
+        results["vad"] = "ok"
+    except Exception as e:  # noqa: BLE001
+        results["vad"], ok = f"ERRORE: {e}", False
+    from .config import load_config
+    from .tts import KokoroSpeaker, PiperSpeaker
+
+    tts = load_config()["tts"]
+    for label, cls in (("voce kokoro", KokoroSpeaker), ("voce piper", PiperSpeaker)):
+        try:
+            _wav, secs = cls(tts).synthesize_wav("Ciao, sono pronta.")
+            results[label] = f"ok ({secs:.1f} s di audio)"
+        except RuntimeError as e:  # modello non scaricato: normale in CI
+            results[label] = f"saltato: {e}"
+        except Exception as e:  # noqa: BLE001
+            results[label], ok = f"ERRORE: {e}", False
+    print(json.dumps({"ok": ok, "results": results}, ensure_ascii=False, indent=1))
+    return 0 if ok else 1
+
+
+def run(argv: list[str]) -> int:
+    cmd = argv[0]
+    if cmd == "selftest":
+        return cmd_selftest()
+    if cmd == "profile":
+        print(json.dumps(profile.read_profile(), ensure_ascii=False))
+        return 0
+    if cmd == "verify-key":
+        return cmd_verify_key()
+    if cmd == "setup":
+        return cmd_setup()
+    print(f"comando sconosciuto: {cmd}", file=sys.stderr)
+    return 2

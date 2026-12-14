@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from .config import BACKEND_DIR
+from .config import MODELS_DIR
 from .wakeword import name_matches
 
 
@@ -32,7 +32,7 @@ class Transcriber:
             stt["model"],
             device=device,
             compute_type=compute,
-            download_root=str(BACKEND_DIR / "models" / "whisper"),
+            download_root=str(MODELS_DIR / "whisper"),
         )
 
     def transcribe(self, audio: np.ndarray) -> str:

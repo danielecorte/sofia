@@ -20,42 +20,68 @@ Solo il testo della conversazione va all'API di Claude; l'audio resta sul PC.
 
 ## Installazione
 
-**Requisiti:** Python 3.10+, Node.js 20+, un microfono.
+### Pacchetto pronto (consigliato)
 
-L'installer grafico chiede:
-1. la tua **API key di Claude** (resta sul PC, nel file `.env`), che verifica a fine installazione;
+Scarica il file per il tuo sistema dalle [Release](https://github.com/danielecorte/sofia/releases):
+non serve installare Python né Node.js.
+
+| Sistema | File | Come si installa |
+|---|---|---|
+| Windows 10/11 | `sofIA-…-win-x64.exe` | doppio clic e segui l'installazione |
+| Linux (qualsiasi) | `sofIA-…-linux-x86_64.AppImage` | `chmod +x sofIA-*.AppImage` e doppio clic |
+| Debian / Ubuntu | `sofIA-…-linux-amd64.deb` | `sudo apt install ./sofIA-*.deb` |
+
+Su Windows il setup non è firmato digitalmente: se SmartScreen avvisa, *Ulteriori informazioni →
+Esegui comunque*.
+
+Al **primo avvio** si apre la procedura guidata:
+1. la tua **API key di Claude** (resta sul PC), verificata con Anthropic;
 2. l'**avatar**: femmina, maschio oppure **un tuo modello `.vrm`**; la **voce** cambia di conseguenza
    (Sara femminile / Nicola maschile; con un modello tuo scegli tu quale);
 3. il **nome** dell'assistente, che è anche la parola per attivarlo (predefinito: *Sofia*);
-4. se **avviarlo all'avvio del sistema operativo** e se creare un collegamento.
+4. se **avviarlo all'avvio del sistema operativo**.
 
-Poi scarica librerie, voce e modello 3D da solo (qualche minuto, ~1,5 GB).
-Per cambiare queste scelte in seguito: **tasto destro sull'avatar → Impostazioni…**
-(oppure `./installa.sh --impostazioni`, `installa.bat --impostazioni`).
+Poi scarica voce, riconoscimento vocale e modello 3D (circa 500 MB, una volta sola).
+Per cambiare le scelte: **tasto destro sull'avatar → Impostazioni…**
 
-### Linux
+I dati (configurazione, chiave, modelli) stanno nella cartella dati dell'utente:
+`%APPDATA%\sofIA` su Windows, `~/.config/sofIA` su Linux.
+
+Su Linux la trasparenza della finestra richiede un compositor (GNOME, KDE, Picom, ecc.). Su Wayland
+puro alcune funzioni (posizione e "sempre in primo piano") dipendono dal compositor: se qualcosa
+non va, avvia la sessione X11 o lancia l'app con `--ozone-platform=x11`.
+
+### Dai sorgenti
+
+Per chi sviluppa. **Requisiti:** Python 3.10+, Node.js 20+, un microfono.
+
+- **Linux:** `sudo apt install libportaudio2 python3-tk python3-venv` (Fedora: `portaudio python3-tkinter`,
+  Arch: `portaudio tk`), poi `./installa.sh`.
+- **Windows:** installa [Python](https://www.python.org/downloads/windows/) (spunta *Add python.exe to PATH*)
+  e [Node.js](https://nodejs.org/it/download), poi doppio clic su `installa.bat`.
+
+L'installer grafico controlla i requisiti, installa le dipendenze e avvia l'app, che al primo avvio
+apre la stessa procedura guidata. Dai sorgenti i dati stanno nella cartella del progetto
+(`config.yaml`, `.env`, `backend/models/`, `frontend/models/`).
+
+### Compilare i pacchetti
+
+La GitHub Action [`pacchetti.yml`](.github/workflows/pacchetti.yml) compila setup `.exe`, AppImage e
+`.deb`: avviala a mano da *Actions*, oppure crea un tag `v…` per pubblicarli in una Release.
+In locale (un sistema alla volta):
 ```bash
-sudo apt install libportaudio2 python3-tk python3-venv   # Fedora: portaudio python3-tkinter, Arch: portaudio tk
-./installa.sh
+cd backend && .venv/bin/python -m pip install pyinstaller && .venv/bin/python -m PyInstaller --noconfirm sofia-backend.spec
+cd ../frontend && npm run dist          # risultato in dist/
 ```
-La trasparenza della finestra richiede un compositor (GNOME, KDE, Picom, ecc.). Su Wayland
-puro alcune funzioni (posizione e "sempre in primo piano") dipendono dal compositor: se
-qualcosa non va, avvia la sessione X11 o lancia con `./avvia.sh --ozone-platform=x11`.
-L'avvio automatico usa `~/.config/autostart/sofia.desktop`.
-
-### Windows
-Installa [Python](https://www.python.org/downloads/windows/) (spunta *Add python.exe to PATH*) e
-[Node.js](https://nodejs.org/it/download), poi fai doppio clic su `installa.bat`.
-L'avvio automatico è un collegamento nella cartella *Esecuzione automatica* del menu Start.
 
 ### Accesso a Claude
 Il modo più semplice, sul tuo PC, è accedere dal browser con il tuo account Claude Console
-(in questo caso lascia vuota la chiave nell'installer):
+(in questo caso lascia vuota la chiave nella procedura guidata):
 ```bash
 ant auth login
 ```
 In alternativa crea una API key su <https://platform.claude.com> (*Settings → API keys*) e
-inseriscila nell'installer. Se la variabile d'ambiente `ANTHROPIC_API_KEY` è già impostata sul
+inseriscila nella procedura guidata. Se la variabile d'ambiente `ANTHROPIC_API_KEY` è già impostata sul
 sistema, ha la precedenza sulla chiave salvata in `.env`.
 
 > Nota per chi usa Claude Code: se Claude Code ti avvisa che il suo `/login` sta per scadere o è
@@ -64,24 +90,26 @@ sistema, ha la precedenza sulla chiave salvata in `.env`.
 
 ### Il modello dell'avatar
 Gli avatar femmina (*Sendagaya Shino*) e maschio (*Sakurada Fumiriya*) sono i modelli d'esempio
-di VRoid Studio, rilasciati in CC0 ([raccolta su OpenGameArt](https://opengameart.org/content/vroid-studio-cc0-models)):
-l'installer li scarica da lì. Per usarne un altro:
+di VRoid Studio, liberamente utilizzabili ([raccolta su OpenGameArt](https://opengameart.org/content/vroid-studio-cc0-models)):
+la procedura guidata li scarica da lì. Per usarne un altro:
 - crealo gratis con **VRoid Studio** (<https://vroid.com/studio>): *Esporta → VRM*;
 - oppure scaricane uno da **VRoid Hub** (<https://hub.vroid.com>), rispettando la licenza dell'autore.
 
-Sceglilo nell'installer (*Un mio modello .vrm*) oppure **trascinalo sulla finestra** dell'avatar.
+Sceglilo nella procedura guidata (*Un mio modello*) oppure **trascinalo sulla finestra** dell'avatar.
 
 ## Uso
 
-```bash
-./avvia.sh        # Windows: avvia.bat
-```
+Dal menu delle applicazioni (o, dai sorgenti, `./avvia.sh` / `avvia.bat`).
 
 - **Chiamala per nome** all'inizio o alla fine della frase: *"Sofia, che ore sono?"* oppure
   *"Sofia!"* e poi la richiesta. Dopo una risposta resta in ascolto qualche secondo per i seguiti.
 - **Clic** sull'avatar: parla senza wake word (o interrompila mentre parla).
 - **Doppio clic**: scrivi un messaggio invece di parlare.
-- **Trascina**: sposta l'avatar. **Tasto destro** o icona nella tray: menu (microfono on/off, esci...).
+- **Trascina**: sposta l'avatar. **Maniglia nell'angolo in basso a destra** (compare passandoci sopra)
+  o **Ctrl + rotellina**: ridimensiona; *Dimensione originale* nel menu la ripristina.
+- Resta **sempre in primo piano**. **Tasto destro → Nascondi** per toglierlo di mezzo; torna con un clic
+  sull'icona nella tray (o *Mostra* nel suo menu).
+- **Tasto destro** o icona nella tray: menu (microfono on/off, impostazioni, esci...).
 
 Esempi: *"apri Firefox"*, *"leggimi le ultime email"*, *"metti il volume al 30"*,
 *"metti un timer di 10 minuti per la pasta"*, *"quanta RAM sto usando?"*,
@@ -145,8 +173,12 @@ di CPU quando nella stanza si parla. Per un rilevatore dedicato, più leggero:
 
 ```
 installer/
-  installa_gui.py  installer grafico e finestra Impostazioni
+  installa_gui.py  installer grafico dai sorgenti
+backend/
+  sofia-backend.spec  pacchetto PyInstaller del backend
 backend/waifu/   (il pacchetto Python conserva il nome storico)
+  profile.py     nome, avatar, voce e chiave (procedura guidata)
+  setup_cli.py   comandi profile / setup / verify-key / selftest
   assistant.py   ciclo principale: attesa → ascolto → risposta → voce
   wakeword.py    rilevamento del nome (Whisper o openWakeWord)
   audio.py       microfono e fine frase (VAD)
@@ -157,8 +189,8 @@ backend/waifu/   (il pacchetto Python conserva il nome storico)
   workspace.py   cartella di lavoro: file, comandi, documenti, presentazioni
   server.py      WebSocket verso l'avatar
 frontend/
-  main.js        finestra trasparente, tray, avvio del backend
-  renderer/      scena 3D, animazioni, labiale, fumetto
+  main.js        finestra trasparente, tray, avvio del backend, procedura guidata
+  renderer/      scena 3D, animazioni, labiale, fumetto; setup.* = procedura guidata
 ```
 
 Per avviare il backend da solo (utile per vedere i log): `cd backend && .venv/bin/python -m waifu`,

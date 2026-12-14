@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>sofIA</title>
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body>
+  <header>
+    <h1 id="h-title">Benvenuto in sofIA</h1>
+    <p id="h-sub"></p>
+  </header>
+
+  <main>
+    <!-- 0: benvenuto (solo al primo avvio) -->
+    <section data-page="welcome" data-title="Benvenuto in sofIA" data-sub="Un assistente vocale 3D per il tuo desktop">
+      <p class="lead">Ti aiuta con il computer: apre programmi e siti, legge le email, imposta timer,
+        scrive documenti e presentazioni. Lo chiami per nome e ti risponde a voce.</p>
+      <h2>In pochi passi</h2>
+      <ol class="steps">
+        <li>inserisci la tua API key di Claude</li>
+        <li>scegli avatar, voce e nome</li>
+        <li>scarico voce, riconoscimento vocale e modello 3D (circa 500 MB, una volta sola)</li>
+      </ol>
+      <p class="hint">Il riconoscimento vocale e la voce funzionano sul tuo PC: ad Anthropic va solo il testo delle conversazioni.</p>
+    </section>
+
+    <!-- 1: chiave -->
+    <section data-page="key" data-title="Accesso a Claude" data-sub="Il cervello dell'assistente è Claude di Anthropic">
+      <h2>La tua API key di Claude</h2>
+      <p class="hint">La chiave resta sul tuo PC, nella cartella dei dati del programma.</p>
+      <div class="row">
+        <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        <label class="inline"><input id="key-show" type="checkbox"> Mostra</label>
+      </div>
+      <div class="row">
+        <button id="btn-keys" type="button">Crea una API key…</button>
+        <button id="btn-verify" type="button">Verifica la chiave</button>
+      </div>
+      <p id="key-status" class="status"></p>
+      <p id="key-saved" class="hint hidden"></p>
+      <p class="hint">Non hai una chiave? Creala su platform.claude.com (<i>Settings → API keys</i>): inizia con
+        <code>sk-ant-</code>. In alternativa lascia vuoto e accedi dal terminale con <code>ant auth login</code>.</p>
+    </section>
+
+    <!-- 2: avatar, voce, nome -->
+    <section data-page="avatar" data-title="Il tuo assistente" data-sub="Scegli aspetto, voce e nome">
+      <h2>Nome <span class="hint">(è anche la parola che lo attiva)</span></h2>
+      <input id="name" type="text" maxlength="20" autocomplete="off">
+      <p class="hint">Meglio un nome italiano comune di 2-3 sillabe (Sofia, Giulia, Marco, Luca): i nomi stranieri vengono riconosciuti peggio.</p>
+      <h2>Avatar</h2>
+      <div class="cards">
+        <label class="card"><input type="radio" name="avatar" value="female"><span class="sym">♀</span>
+          <span><b>Femmina</b><small id="model-female"></small></span></label>
+        <label class="card"><input type="radio" name="avatar" value="male"><span class="sym">♂</span>
+          <span><b>Maschio</b><small id="model-male"></small></span></label>
+        <label class="card"><input type="radio" name="avatar" value="custom"><span class="sym">★</span>
+          <span><b>Un mio modello</b><small id="model-custom">file .vrm</small></span></label>
+      </div>
+      <div class="row hidden" id="custom-row">
+        <button id="btn-pick" type="button">Scegli il file .vrm…</button>
+        <span id="custom-path" class="hint"></span>
+      </div>
+      <h2>Voce</h2>
+      <p id="voice-auto"></p>
+      <div id="voice-pick" class="row hidden">
+        <label class="inline"><input type="radio" name="voice" value="female"> Sara (femminile)</label>
+        <label class="inline"><input type="radio" name="voice" value="male"> Nicola (maschile)</label>
+      </div>
+      <p class="hint">Femmina e maschio sono i modelli d'esempio di VRoid Studio, liberamente utilizzabili. Puoi crearne uno
+        tuo gratis con VRoid Studio o scaricarne da VRoid Hub, rispettando la licenza dell'autore.</p>
+    </section>
+
+    <!-- 3: opzioni -->
+    <section data-page="options" data-title="Opzioni" data-sub="Ultimi dettagli">
+      <label class="check"><input id="autostart" type="checkbox"> Avvia all'avvio del sistema operativo</label>
+      <p class="hint" id="autostart-hint"></p>
+      <h2>Riepilogo</h2>
+      <dl id="summary"></dl>
+    </section>
+
+    <!-- 4: avanzamento -->
+    <section data-page="progress" data-title="Preparazione in corso…" data-sub="Può richiedere qualche minuto">
+      <h2 id="step-title"></h2>
+      <progress id="bar" value="0" max="1"></progress>
+      <pre id="log"></pre>
+    </section>
+
+    <!-- 5: fine -->
+    <section data-page="done" data-title="Fatto!" data-sub="">
+      <h2 id="done-call"></h2>
+      <p class="hint">Clic sull'avatar: parla senza nome. Doppio clic: scrivi. Trascinalo per spostarlo; la maniglia
+        nell'angolo in basso a destra (o Ctrl + rotellina) lo ridimensiona. Tasto destro: menu, anche per nasconderlo.</p>
+      <p id="done-key" class="status"></p>
+      <ul id="done-notes" class="hint"></ul>
+    </section>
+  </main>
+
+  <footer>
+    <button id="btn-cancel" type="button">Annulla</button>
+    <span class="spacer"></span>
+    <button id="btn-back" type="button">‹ Indietro</button>
+    <button id="btn-next" type="button" class="accent">Avanti ›</button>
+  </footer>
+  <script src="setup.js"></script>
+</body>
+</html>

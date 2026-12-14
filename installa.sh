@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installazione su Linux: apre l'installer grafico. Uso: ./installa.sh  (oppure ./installa.sh --impostazioni)
+# Installazione dai sorgenti su Linux: apre l'installer grafico. Uso: ./installa.sh
 cd "$(dirname "$0")"
 
 if ! command -v python3 >/dev/null; then
