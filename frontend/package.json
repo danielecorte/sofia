@@ -1,0 +1,17 @@
+{
+  "name": "waifu-frontend",
+  "version": "0.1.0",
+  "description": "Avatar VRM sempre in primo piano per l'assistente wAIfu",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'sha256-nFmeOoB0+7XZgZGCMBk1c1D3Eu3I9AvE8EkVArGrfdE='; style-src 'self' 'unsafe-inline'; connect-src ws://127.0.0.1:* ws://localhost:* blob: data:; img-src 'self' blob: data:; media-src blob: data:">
+  <title>wAIfu</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../node_modules/three/build/three.module.js",
+        "three/addons/": "../node_modules/three/examples/jsm/",
+        "@pixiv/three-vrm": "../node_modules/@pixiv/three-vrm/lib/three-vrm.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="bubble" class="hidden">
+    <div id="user-line"></div>
+    <div id="bubble-text"></div>
+    <div id="confirm" class="hidden">
+      <button id="btn-yes">Sì</button>
+      <button id="btn-no">No</button>
+    </div>
+  </div>
+  <div id="status"><span id="status-dot"></span><span id="status-text">avvio…</span></div>
+  <div id="folder"></div>
+  <form id="text-form" class="hidden">
+    <input id="text-input" type="text" placeholder="Scrivimi qualcosa… (Esc per chiudere)" autocomplete="off">
+  </form>
+  <canvas id="scene"></canvas>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

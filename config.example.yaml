@@ -1,0 +1,82 @@
+# Configurazione di wAIfu. Copia questo file in config.yaml e modificalo.
+# I campi che ometti prendono i valori predefiniti di backend/waifu/config.py.
+
+assistant:
+  name: "Sofia"                # nome dell'assistente (usato anche come wake word)
+  gender: "female"             # female | male (lo imposta l'installer insieme alla voce)
+  user_name: ""                # come vuoi essere chiamato (facoltativo)
+  persona: >
+    Sei una ragazza anime allegra, gentile e un po' scherzosa che vive sul desktop
+    dell'utente e lo aiuta con il computer. Parli in modo naturale e affettuoso,
+    ma senza esagerare.
+  follow_up_seconds: 6         # dopo una risposta ascolta ancora N secondi senza wake word (0 = no)
+  reset_after_minutes: 30      # dimentica la conversazione dopo N minuti di inattività
+  max_history_turns: 30
+
+wake_word:
+  engine: "whisper"            # "whisper" (qualsiasi nome, subito) oppure "openwakeword" (modello addestrato)
+  words: ["sofia"]             # parole che la attivano: dille all'inizio o alla fine della frase
+  threshold: 0.9               # somiglianza minima 0-1 col nome (più alta = meno falsi positivi)
+  whisper_model: "base"        # modello piccolo usato solo per riconoscere il nome (tiny/base)
+  openwakeword_model: ""       # percorso al .onnx/.tflite addestrato col tuo nome
+  openwakeword_threshold: 0.5
+
+audio:
+  input_device: null           # null = microfono predefinito; altrimenti nome o indice
+  vad_threshold: 0.5           # 0-1: probabilità minima di voce (più alta = ignora più rumori)
+  silence_ms: 900              # silenzio che chiude la frase
+  start_timeout_s: 7           # tempo massimo di attesa prima che inizi a parlare
+  max_utterance_s: 30
+
+stt:
+  model: "base"                # tiny, base, small, medium, large-v3: più grande = più preciso ma più lento.
+                               # "base" va bene su CPU di portatile; con una GPU NVIDIA usa "small" o "medium".
+                               # Se è uguale a wake_word.whisper_model il modello viene caricato una volta sola.
+  device: "auto"               # auto, cpu, cuda
+  compute_type: "int8"         # int8 su CPU; float16 su GPU
+  language: "it"
+
+tts:
+  engine: "kokoro"            # "kokoro": più naturale ed espressiva, ma su CPU lenta è più lenta a rispondere
+                               # "piper": molto veloce, voce più piatta
+  # Kokoro (scarica con: scripts/download_models.py --kokoro)
+  kokoro_voice: "if_sara"      # voci italiane: if_sara (femminile), im_nicola (maschile)
+  kokoro_speed: 1.0            # >1 parla più veloce
+  # Piper
+  voice: "models/piper/it_IT-paola-medium.onnx"
+  length_scale: 1.0            # <1 più veloce, >1 più lenta
+
+llm:
+  model: "claude-opus-5-5"
+  effort: "low"                # low = risposte rapide (ideale per la voce); medium/high = più ragionamento
+  max_tokens: 32000
+  web_search: true             # ricerche web lato Anthropic (meteo, notizie, ecc.)
+
+server:
+  host: "127.0.0.1"
+  port: 8765
+
+tools:
+  # Azioni sul PC. Quelle "pericolose" chiedono sempre conferma a voce.
+  power: true                  # spegni / riavvia / sospendi / blocca
+  system_info: true
+  open_apps: true
+  media: true                  # volume e play/pausa
+  timers: true
+  email: false                 # attiva dopo aver compilato la sezione email
+  workspace: true              # lavora nella cartella che trascini sulla finestra (file, codice, documenti, presentazioni)
+  run_command: false           # esegue comandi di shell arbitrari (sempre con conferma). Attiva solo se sai cosa fai.
+  apps:                        # nome pronunciato -> comando
+    browser: "firefox"
+    terminale: "gnome-terminal"
+    calcolatrice: "gnome-calculator"
+    # Su Windows ad esempio:
+    # browser: "start msedge"
+    # blocco note: "notepad"
+
+email:
+  imap_host: "imap.gmail.com"
+  imap_port: 993
+  username: "tuo.indirizzo@gmail.com"
+  password_env: "WAIFU_EMAIL_PASSWORD"   # la password (per Gmail: "password per le app") sta in questa variabile d'ambiente
+  mailbox: "INBOX"

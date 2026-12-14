@@ -1,0 +1,591 @@
+// Avatar VRM: rendering, animazioni idle, lip-sync, fumetto e collegamento al backend.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const $ = (id) => document.getElementById(id);
+const cfg = await window.waifu.getConfig();
+
+// ------------------------------------------------------------------ scena
+
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  alpha: true,
+  antialias: true,
+  preserveDrawingBuffer: true, // serve per leggere la trasparenza sotto il mouse
+});
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(26, window.innerWidth / window.innerHeight, 0.1, 20);
+camera.position.set(0, 1.3, 3);
+
+const light = new THREE.DirectionalLight(0xffffff, Math.PI * 0.9);
+light.position.set(0.5, 1.5, 2).normalize();
+scene.add(light, new THREE.AmbientLight(0xffffff, 0.6));
+
+const lookTarget = new THREE.Object3D();
+scene.add(lookTarget);
+
+let vrm = null;
+const clock = new THREE.Clock();
+
+function frameCamera() {
+  // Inquadra dalla testa ai fianchi, lasciando spazio sopra per il fumetto.
+  const head = vrm.humanoid.getNormalizedBoneNode('head');
+  const hips = vrm.humanoid.getNormalizedBoneNode('hips');
+  const headY = head.getWorldPosition(new THREE.Vector3()).y + 0.12;
+  const bottomY = hips.getWorldPosition(new THREE.Vector3()).y - 0.35;
+  const height = (headY - bottomY) * 1.45;
+  const centerY = bottomY + height / 2;
+  const dist = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  camera.position.set(0, centerY, dist);
+  camera.lookAt(0, centerY, 0);
+  lookTarget.position.set(0, headY - 0.05, dist);
+  camera.updateMatrixWorld();
+  fitBubble(headY);
+}
+
+// Il fumetto non deve scendere sulla faccia: la sua altezza massima arriva fino alla cima
+// della testa (il testo in più scorre, mostrando sempre le ultime righe).
+function fitBubble(headTopY) {
+  const p = new THREE.Vector3(0, headTopY, 0).project(camera);
+  const headPx = ((1 - p.y) / 2) * window.innerHeight;
+  const bubble = $('bubble');
+  const style = getComputedStyle(bubble);
+  const chrome = parseFloat(style.top) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 9 + 4; // + punta e margine
+  bubble.style.maxHeight = `${Math.max(48, headPx - chrome)}px`;
+}
+
+async function loadVRM(buffer) {
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf = await loader.parseAsync(buffer, '');
+  const loaded = gltf.userData.vrm;
+  if (!loaded) throw new Error('Il file non contiene un modello VRM');
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  VRMUtils.combineSkeletons(gltf.scene);
+  VRMUtils.rotateVRM0(loaded); // i modelli VRM 0.x guardano dall'altra parte
+  loaded.scene.traverse((o) => (o.frustumCulled = false));
+
+  if (vrm) {
+    scene.remove(vrm.scene);
+    VRMUtils.deepDispose(vrm.scene);
+  }
+  vrm = loaded;
+  axisFlip = loaded.meta?.metaVersion === '0' ? -1 : 1;
+  scene.add(vrm.scene);
+  if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+  vrm.update(0);
+  frameCamera();
+}
+
+async function loadDefaultModel() {
+  if (!cfg.model) {
+    showBubble('', 'Ciao! Trascina qui un modello <b>.vrm</b> (es. creato con VRoid Studio) oppure mettilo in <i>frontend/models/</i>.', true);
+    return;
+  }
+  try {
+    await loadVRM(await window.waifu.readModel(cfg.model));
+  } catch (e) {
+    console.error(e);
+    showBubble('', `Non riesco a caricare il modello: ${e.message}`, true);
+  }
+}
+
+// ------------------------------------------------------------------ animazioni
+
+let state = 'offline';
+let mouthLevel = 0;
+const emotion = { name: 'neutral', weight: 0, until: 0 };
+let blinkTimer = 2 + Math.random() * 3;
+let blinkPhase = -1;
+let cursor = null;
+
+window.waifu.onCursor((p) => (cursor = p));
+
+// Nelle ossa "normalizzate" dei modelli VRM 0.x gli assi X e Z sono invertiti rispetto ai
+// VRM 1.0 (il modello guarda verso -Z): le rotazioni su X e Z vanno capovolte.
+let axisFlip = 1;
+
+// ------------------------------------------------------------------ gesti
+// Pose delle braccia per lato (radianti, convenzione VRM 1.0; per i VRM 0.x X e Z si capovolgono):
+//   lift  = braccio in avanti           open  = gomito che si allontana dal fianco
+//   bend  = gomito piegato in avanti     twist = avambraccio verso il centro del corpo
+//   curl  = dita piegate
+const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35 };
+const pose = (p) => ({ ...REST, ...p });
+const GESTURES = [
+  { w: 3, R: pose({ lift: 0.25, open: 0.05, bend: 1.25, twist: 0.45, curl: 0.2 }) },             // spiega con la destra
+  { w: 2, L: pose({ lift: 0.25, open: 0.05, bend: 1.25, twist: 0.45, curl: 0.2 }) },             // spiega con la sinistra
+  { w: 2, L: pose({ lift: 0.2, open: 0.12, bend: 1.05, twist: 0.15, curl: 0.1 }),
+          R: pose({ lift: 0.2, open: 0.12, bend: 1.05, twist: 0.15, curl: 0.1 }) },               // mani aperte
+  { w: 1, R: pose({ lift: 0.15, open: 0, bend: 1.6, twist: 0.8, curl: 0.4 }) },                  // indica sé stessa
+  { w: 2, R: pose({ lift: 0.1, open: 0.02, bend: 0.8, twist: 0.3, curl: 0.3 }) },                // gesto piccolo
+  { w: 2 },                                                                                       // pausa: braccia giù
+];
+const KEYS = ['lift', 'open', 'bend', 'twist', 'curl'];
+
+// Molla critica per ogni valore: parte e si ferma con dolcezza, senza scatti né rimbalzi.
+function spring(value, vel, target, omega, dt) {
+  const x = value - target, e = Math.exp(-omega * dt);
+  return [target + (x + (vel + omega * x) * dt) * e, (vel - omega * (vel + omega * x) * dt) * e];
+}
+
+const gesture = { cur: { L: { ...REST }, R: { ...REST } }, vel: { L: {}, R: {} }, goal: { L: REST, R: REST },
+                  timer: 0, omega: 7, lean: 0, leanVel: 0 };
+for (const s of ['L', 'R']) for (const k of KEYS) gesture.vel[s][k] = 0;
+
+// Accenti della voce: quando il volume sale di colpo, un piccolo colpo di mano e un cenno del capo.
+const beat = { avg: 0, cooldown: 0, hand: 0, handVel: 0, nod: 0, nodVel: 0 };
+
+function scaled(p) {  // ogni gesto un po' diverso: ampiezza variabile
+  if (!p) return REST;
+  const a = 0.75 + Math.random() * 0.4;
+  const out = {};
+  for (const k of KEYS) out[k] = REST[k] + (p[k] - REST[k]) * a;
+  return out;
+}
+
+function nextGesture() {
+  // Dopo un gesto, a volte torna giù prima del successivo.
+  const options = gesture.last && gesture.last.L === undefined && gesture.last.R === undefined
+    ? GESTURES.filter((g) => g.L || g.R) : GESTURES;
+  let r = Math.random() * options.reduce((sum, g) => sum + g.w, 0);
+  let g = options[0];
+  for (const o of options) { if ((r -= o.w) <= 0) { g = o; break; } }
+  gesture.last = g;
+  gesture.goal = { L: scaled(g.L), R: scaled(g.R) };
+  gesture.omega = 5 + Math.random() * 4;          // velocità diversa ogni volta
+  gesture.timer = 0.9 + Math.random() * 1.4;      // tenuto per 0,9-2,3 s
+  gesture.leanGoal = g.R && !g.L ? -1 : g.L && !g.R ? 1 : 0;
+}
+
+function updateGesture(dt) {
+  const talking = state === 'speaking';
+  if (talking) {
+    gesture.timer -= dt;
+    if (gesture.timer <= 0) nextGesture();
+  } else if (gesture.goal.L !== REST || gesture.goal.R !== REST) {
+    gesture.goal = { L: REST, R: REST }; gesture.omega = 4; gesture.leanGoal = 0; gesture.timer = 0.3;
+  }
+  for (const s of ['L', 'R']) {
+    for (const k of KEYS) {
+      // Dita e polso arrivano un attimo dopo il braccio (follow-through).
+      const omega = k === 'curl' ? gesture.omega * 0.6 : gesture.omega;
+      [gesture.cur[s][k], gesture.vel[s][k]] = spring(gesture.cur[s][k], gesture.vel[s][k], gesture.goal[s][k], omega, dt);
+    }
+  }
+  [gesture.lean, gesture.leanVel] = spring(gesture.lean, gesture.leanVel, gesture.leanGoal || 0, 3, dt);
+
+  // Accenti: confronta il volume attuale con la sua media recente.
+  beat.avg += (mouthLevel - beat.avg) * Math.min(1, dt * 4);
+  beat.cooldown -= dt;
+  if (talking && beat.cooldown <= 0 && mouthLevel > 0.35 && mouthLevel - beat.avg > 0.15) {
+    beat.handVel += 3.5; beat.nodVel += 1.6; beat.cooldown = 0.35 + Math.random() * 0.25;
+  }
+  [beat.hand, beat.handVel] = spring(beat.hand, beat.handVel, 0, 12, dt);
+  [beat.nod, beat.nodVel] = spring(beat.nod, beat.nodVel, 0, 10, dt);
+}
+
+const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
+const SEGMENTS = [['Proximal', 0.8], ['Intermediate', 1], ['Distal', 0.7]];
+
+function applyArm(side, p, f, t) {
+  const L = side === 'L', m = L ? 1 : -1;      // m: specchia il lato destro
+  const upper = bone(L ? 'leftUpperArm' : 'rightUpperArm');
+  const lower = bone(L ? 'leftLowerArm' : 'rightLowerArm');
+  const sway = Math.sin(t * 1.1 + (L ? 0 : 1.3)) * 0.03;
+  // Il colpo d'accento piega un po' di più il gomito che sta gesticolando.
+  const active = p.bend > 0.6 ? beat.hand * 0.12 : 0;
+  if (upper) upper.rotation.set(-p.lift * f, -p.twist * m, m * (-1.2 + p.open + sway) * f);
+  if (lower) lower.rotation.set(0, -m * (p.bend + active), 0);
+  for (const fi of FINGERS) {
+    const extra = fi === 'Little' ? 1.25 : fi === 'Index' ? 0.8 : 1;  // il mignolo si piega di più
+    for (const [seg, k] of SEGMENTS) {
+      const n = bone((L ? 'left' : 'right') + fi + seg);
+      if (n) n.rotation.set(0, 0, -m * p.curl * k * extra * f);
+    }
+  }
+}
+
+function bone(name) {
+  return vrm?.humanoid.getNormalizedBoneNode(name);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const t = clock.elapsedTime;
+
+  if (vrm) {
+    // Braccia: lungo i fianchi a riposo (i modelli partono in T-pose), gesti mentre parla.
+    const f = axisFlip;
+    updateGesture(dt);
+    applyArm('L', gesture.cur.L, f, t);
+    applyArm('R', gesture.cur.R, f, t);
+
+    // Respiro e oscillazione leggera.
+    const spine = bone('spine'), chest = bone('chest') || bone('upperChest'), neck = bone('neck'), head = bone('head');
+    if (spine) spine.rotation.set(Math.sin(t * 1.6) * 0.015 * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07, Math.sin(t * 0.7) * 0.02 * f);
+    if (chest) chest.rotation.x = Math.sin(t * 1.6 + 0.5) * 0.02 * f;
+
+    // Testa: inclinata quando ascolta, "pensierosa" quando pensa, annuisce quando parla.
+    let tiltZ = 0, tiltX = 0;
+    if (state === 'listening') { tiltZ = 0.12; tiltX = 0.05; }
+    else if (state === 'thinking') { tiltZ = -0.08; tiltX = -0.1 + Math.sin(t * 2) * 0.02; }
+    else if (state === 'speaking') { tiltX = beat.nod * 0.06 + Math.sin(t * 1.7) * 0.02; tiltZ = gesture.lean * -0.04; }
+    if (head) {
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, tiltZ * f, 0.08);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, tiltX * f, 0.08);
+    }
+    if (neck) neck.rotation.y = Math.sin(t * 0.4) * 0.05;
+
+    // Sguardo: segue il cursore del mouse.
+    if (cursor) {
+      const nx = (cursor.x / cursor.w) * 2 - 1;
+      const ny = (cursor.y / cursor.h) * 2 - 1;
+      const head3 = bone('head').getWorldPosition(new THREE.Vector3());
+      const goal = new THREE.Vector3(head3.x + nx * 1.5, head3.y - ny * 1.0, camera.position.z);
+      lookTarget.position.lerp(goal, 0.1);
+    }
+
+    const em = vrm.expressionManager;
+    if (em) {
+      // Battito di ciglia.
+      blinkTimer -= dt;
+      if (blinkTimer <= 0 && blinkPhase < 0) blinkPhase = 0;
+      if (blinkPhase >= 0) {
+        blinkPhase += dt / 0.15;
+        em.setValue('blink', Math.sin(Math.min(blinkPhase, 1) * Math.PI));
+        if (blinkPhase >= 1) { blinkPhase = -1; blinkTimer = 2 + Math.random() * 4; em.setValue('blink', 0); }
+      }
+      // Emozioni (si dissolvono dopo qualche secondo).
+      const now = performance.now();
+      const target = now < emotion.until ? 1 : 0;
+      emotion.weight = THREE.MathUtils.lerp(emotion.weight, target, 0.06);
+      for (const name of ['happy', 'sad', 'angry', 'surprised', 'relaxed']) {
+        em.setValue(name, name === emotion.name ? emotion.weight * 0.8 : 0);
+      }
+      if (state === 'listening' && emotion.weight < 0.1) em.setValue('happy', 0.25);
+      // Lip-sync: apertura dalla voce, con un po' di varietà di vocali.
+      const vowel = Math.sin(t * 9) > 0.3 ? 'oh' : 'aa';
+      em.setValue('aa', vowel === 'aa' ? mouthLevel : mouthLevel * 0.3);
+      em.setValue('oh', vowel === 'oh' ? mouthLevel * 0.8 : 0);
+    }
+    vrm.update(dt);
+  }
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  if (vrm) frameCamera();
+});
+
+// ------------------------------------------------------------------ audio e lip-sync
+
+const audioCtx = new AudioContext();
+const analyser = audioCtx.createAnalyser();
+analyser.fftSize = 1024;
+analyser.connect(audioCtx.destination);
+const samples = new Float32Array(analyser.fftSize);
+const queue = [];
+let current = null;
+
+function updateMouth() {
+  requestAnimationFrame(updateMouth);
+  if (!current) { mouthLevel *= 0.7; return; }
+  analyser.getFloatTimeDomainData(samples);
+  let sum = 0;
+  for (const s of samples) sum += s * s;
+  const rms = Math.sqrt(sum / samples.length);
+  const level = Math.min(1, Math.max(0, (rms - 0.01) * 7));
+  mouthLevel = THREE.MathUtils.lerp(mouthLevel, level, 0.5);
+}
+updateMouth();
+
+function beep(freq = 880, duration = 0.12) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+async function enqueueAudio(msg) {
+  const bytes = Uint8Array.from(atob(msg.wav), (c) => c.charCodeAt(0));
+  try {
+    msg.buffer = await audioCtx.decodeAudioData(bytes.buffer);
+  } catch (e) {
+    console.error('Audio non valido', e);
+    send({ type: 'playback_done', id: msg.id });
+    return;
+  }
+  queue.push(msg);
+  if (!current) playNext();
+}
+
+function playNext() {
+  const msg = queue.shift();
+  if (!msg) { current = null; return; }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const src = audioCtx.createBufferSource();
+  src.buffer = msg.buffer;
+  src.connect(analyser);
+  current = { src, id: msg.id };
+  appendBubbleText(msg.text);
+  src.onended = () => {
+    send({ type: 'playback_done', id: msg.id });
+    if (current && current.id === msg.id) playNext();
+  };
+  src.start();
+}
+
+function stopAudio() {
+  for (const m of queue.splice(0)) send({ type: 'playback_done', id: m.id });
+  if (current) {
+    const { src, id } = current;
+    current = null;
+    src.onended = null;
+    try { src.stop(); } catch {}
+    send({ type: 'playback_done', id });
+  }
+}
+
+// ------------------------------------------------------------------ fumetto e stato
+
+let hideTimer = null;
+let newTurn = true;
+
+function showBubble(userText, html, sticky = false) {
+  $('user-line').textContent = userText || '';
+  $('bubble-text').innerHTML = html;
+  $('bubble').classList.remove('hidden');
+  clearTimeout(hideTimer);
+  if (!sticky) scheduleHide();
+}
+
+function appendBubbleText(text) {
+  if (newTurn) { $('bubble-text').textContent = ''; newTurn = false; }
+  const el = $('bubble-text');
+  el.textContent = (el.textContent + ' ' + text).trim();
+  el.parentElement.scrollTop = el.parentElement.scrollHeight;
+  $('bubble').classList.remove('hidden');
+  clearTimeout(hideTimer);
+}
+
+function scheduleHide(ms = 9000) {
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => {
+    if (state === 'idle' && $('confirm').classList.contains('hidden')) $('bubble').classList.add('hidden');
+  }, ms);
+}
+
+const STATE_LABEL = { idle: 'in attesa', listening: 'ti ascolto…', thinking: 'ci penso…', speaking: 'parlo', offline: 'backend non collegato' };
+
+function setState(s) {
+  const prev = state;
+  state = s;
+  $('status').dataset.state = s;
+  $('status-text').textContent = STATE_LABEL[s] || s;
+  $('status').classList.toggle('visible', s !== 'idle');
+  if (s === 'listening' && prev !== 'listening') beep(880);
+  if (s === 'idle') scheduleHide();
+}
+
+// ------------------------------------------------------------------ WebSocket
+
+let ws = null;
+let confirmId = null;
+
+function bytesToBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function send(msg) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function connect() {
+  ws = new WebSocket(cfg.wsUrl);
+  ws.onopen = () => send({ type: 'hello' });
+  ws.onclose = () => {
+    setState('offline');
+    setTimeout(connect, 2000);
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    switch (msg.type) {
+      case 'state':
+        setState(msg.state);
+        break;
+      case 'user_text':
+        newTurn = true;
+        showBubble(`Tu: ${msg.text}`, '…', true);
+        break;
+      case 'audio':
+        enqueueAudio(msg);
+        break;
+      case 'emotion':
+        emotion.name = msg.name;
+        emotion.until = performance.now() + 4000;
+        break;
+      case 'tool':
+        if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
+        break;
+      case 'confirm':
+        confirmId = msg.id;
+        newTurn = true;
+        $('confirm').classList.remove('hidden');
+        break;
+      case 'confirm_done':
+        if (confirmId === msg.id) { confirmId = null; $('confirm').classList.add('hidden'); }
+        newTurn = true;
+        break;
+      case 'assistant_done':
+        newTurn = true;
+        break;
+      case 'error':
+        showBubble('', `⚠️ ${msg.message}`, true);
+        break;
+      case 'workspace':
+        $('folder').textContent = msg.name ? `📁 ${msg.name}` : '';
+        $('folder').title = msg.path || '';
+        break;
+      case 'render_pdf':
+        window.waifu.htmlToPdf(msg.html)
+          .then((pdf) => send({ type: 'pdf_result', id: msg.id, ok: true, pdf: bytesToBase64(pdf) }))
+          .catch((err) => send({ type: 'pdf_result', id: msg.id, ok: false, error: String(err.message || err) }));
+        break;
+    }
+  };
+}
+connect();
+
+$('btn-yes').onclick = () => { send({ type: 'confirm_reply', id: confirmId, ok: true }); $('confirm').classList.add('hidden'); };
+$('btn-no').onclick = () => { send({ type: 'confirm_reply', id: confirmId, ok: false }); $('confirm').classList.add('hidden'); };
+
+// ------------------------------------------------------------------ interazione
+
+// Clic = parla / interrompi; trascina = sposta la finestra; doppio clic = scrivi; tasto destro = menu.
+let drag = null;
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  drag = { x: e.screenX, y: e.screenY, moved: false };
+});
+window.addEventListener('mousemove', (e) => {
+  if (!drag) return;
+  const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true;
+  window.waifu.moveBy(dx, dy);
+  drag.x = e.screenX;
+  drag.y = e.screenY;
+});
+window.addEventListener('mouseup', () => {
+  if (drag && !drag.moved) onAvatarClick();
+  drag = null;
+});
+
+let clickTimer = null;
+function onAvatarClick() {
+  // Aspetta un attimo per distinguere il clic singolo dal doppio clic.
+  clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (state === 'speaking' || state === 'thinking') { stopAudio(); send({ type: 'stop' }); }
+    else if (state === 'idle') send({ type: 'wake' });
+  }, 250);
+}
+canvas.addEventListener('dblclick', () => { clearTimeout(clickTimer); openTextInput(); });
+canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); window.waifu.contextMenu(); });
+
+function openTextInput() {
+  window.waifu.focusInput();
+  $('text-form').classList.remove('hidden');
+  $('text-input').focus();
+}
+$('text-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('text-input').value.trim();
+  if (text) send({ type: 'text_input', text });
+  $('text-input').value = '';
+  $('text-form').classList.add('hidden');
+});
+$('text-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') $('text-form').classList.add('hidden');
+});
+
+window.waifu.onTray((action) => {
+  if (action === 'wake') send({ type: 'wake' });
+  else if (action === 'text') openTextInput();
+  else if (action === 'stop') { stopAudio(); send({ type: 'stop' }); }
+  else if (action === 'mic-on') send({ type: 'mic', enabled: true });
+  else if (action === 'mic-off') send({ type: 'mic', enabled: false });
+});
+
+// Trascina un .vrm sulla finestra per cambiare avatar.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files];
+  // Una cartella trascinata diventa la cartella di lavoro di Sofia.
+  for (const f of files) {
+    const p = window.waifu.pathForFile(f);
+    if (p && (await window.waifu.isDirectory(p))) {
+      send({ type: 'workspace', path: p });
+      return;
+    }
+  }
+  const file = files.find((f) => f.name.toLowerCase().endsWith('.vrm'));
+  if (!file) {
+    if (files.length) showBubble('', 'Trascinami una <b>cartella</b> per farmi lavorare lì dentro, oppure un modello <b>.vrm</b>.');
+    return;
+  }
+  const data = await file.arrayBuffer();
+  try {
+    await window.waifu.importModel(file.name, new Uint8Array(data));
+    await loadVRM(data);
+    showBubble('', 'Ti piace il mio nuovo aspetto?');
+  } catch (err) {
+    showBubble('', `Modello non valido: ${err.message}`);
+  }
+});
+
+// Su Windows le zone trasparenti lasciano passare i clic verso il desktop.
+if (cfg.platform !== 'linux') {
+  const gl = renderer.getContext();
+  const pixel = new Uint8Array(4);
+  let ignoring = false;
+  window.addEventListener('mousemove', (e) => {
+    if (drag) return;
+    const overUi = e.target.closest('#bubble, #text-form, #status');
+    let transparent = false;
+    if (!overUi) {
+      const x = Math.floor(e.clientX * window.devicePixelRatio);
+      const y = Math.floor((window.innerHeight - e.clientY) * window.devicePixelRatio);
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      transparent = pixel[3] < 20;
+    }
+    if (transparent !== ignoring) {
+      ignoring = transparent;
+      window.waifu.ignoreMouse(transparent);
+    }
+  });
+}
+
+setState('offline');
+loadDefaultModel();

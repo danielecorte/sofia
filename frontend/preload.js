@@ -1,0 +1,18 @@
+// Ponte sicuro tra renderer e processo principale.
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('waifu', {
+  getConfig: () => ipcRenderer.invoke('get-config'),
+  readModel: (file) => ipcRenderer.invoke('read-model', file),
+  importModel: (name, data) => ipcRenderer.invoke('import-model', name, data),
+  // Cartella trascinata: percorso reale del file/cartella e controllo che sia una cartella.
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  isDirectory: (p) => ipcRenderer.invoke('is-dir', p),
+  htmlToPdf: (html) => ipcRenderer.invoke('html-to-pdf', html),
+  moveBy: (dx, dy) => ipcRenderer.send('move-by', dx, dy),
+  ignoreMouse: (ignore) => ipcRenderer.send('ignore-mouse', ignore),
+  contextMenu: () => ipcRenderer.send('context-menu'),
+  focusInput: () => ipcRenderer.send('focus-input'),
+  onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),
+  onTray: (cb) => ipcRenderer.on('tray', (_e, action) => cb(action)),
+});

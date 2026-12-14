@@ -1,0 +1,9 @@
+backend/.venv/
+backend/models/
+frontend/node_modules/
+frontend/models/*.vrm
+frontend/models/*.bak
+config.yaml
+.env
+workspace.json
+__pycache__/
