@@ -1,7 +1,7 @@
 {
   "name": "waifu-frontend",
   "version": "0.1.0",
-  "description": "Avatar VRM sempre in primo piano per l'assistente wAIfu",
+  "description": "Avatar VRM sempre in primo piano per l'assistente sofIA",
   "main": "main.js",
   "private": true,
   "scripts": {

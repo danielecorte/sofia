@@ -202,7 +202,7 @@ function buildMenu() {
 
 function createTray() {
   tray = new Tray(trayIcon());
-  tray.setToolTip('wAIfu');
+  tray.setToolTip('sofIA');
   tray.setContextMenu(buildMenu());
   tray.on('click', () => (win.isVisible() ? win.hide() : win.showInactive()));
 }

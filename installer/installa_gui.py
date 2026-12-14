@@ -1,4 +1,4 @@
-"""Installer grafico di wAIfu per Linux e Windows (solo libreria standard: tkinter).
+"""Installer grafico di sofIA per Linux e Windows (solo libreria standard: tkinter).
 
 Uso:
     python installer/installa_gui.py                 installazione completa
@@ -33,7 +33,7 @@ CONFIG = ROOT / "config.yaml"
 CONFIG_EXAMPLE = ROOT / "config.example.yaml"
 ENV_FILE = ROOT / ".env"
 IS_WIN = sys.platform == "win32"
-APP = "wAIfu"
+APP = "sofIA"
 KEYS_URL = "https://platform.claude.com/settings/keys"
 NODE_URL = "https://nodejs.org/it/download"
 
@@ -98,7 +98,7 @@ def write_env_key(key: str) -> None:
         lines = [l for l in ENV_FILE.read_text(encoding="utf-8").splitlines()
                  if not l.strip().startswith("ANTHROPIC_API_KEY=")]
     if not lines:
-        lines = ["# Chiavi segrete di wAIfu: non condividere questo file."]
+        lines = ["# Chiavi segrete di sofIA: non condividere questo file."]
     if key:
         lines.append(f"ANTHROPIC_API_KEY={key}")
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -231,7 +231,7 @@ def is_vrm(path: Path) -> bool:
 def download(url: str, dest: Path, log) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "waifu-installer"})
+    req = urllib.request.Request(url, headers={"User-Agent": "sofia-installer"})
     with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length", 0))
         done, last = 0, -10
@@ -296,7 +296,7 @@ def electron_exe() -> Path:
 def autostart_path() -> Path:
     if IS_WIN:
         return Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup" / f"{APP}.lnk"
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart" / "waifu.desktop"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart" / "sofia.desktop"
 
 
 def _win_desktop() -> Path:
@@ -311,7 +311,7 @@ def menu_shortcut_paths() -> list[Path]:
     if IS_WIN:
         start = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs" / f"{APP}.lnk"
         return [start, _win_desktop() / f"{APP}.lnk"]
-    apps = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications" / "waifu.desktop"
+    apps = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications" / "sofia.desktop"
     return [apps]
 
 
@@ -343,7 +343,16 @@ def _linux_desktop(path: Path, name: str, autostart: bool) -> None:
     path.chmod(0o755)
 
 
+def _remove_old_shortcuts() -> None:
+    """Collegamenti creati quando il programma si chiamava wAIfu."""
+    for p in [autostart_path(), *menu_shortcut_paths()]:
+        old = p.with_name(p.name.replace("sofia", "waifu").replace(APP, "wAIfu"))
+        if old != p:
+            old.unlink(missing_ok=True)
+
+
 def set_autostart(enabled: bool, name: str) -> None:
+    _remove_old_shortcuts()
     p = autostart_path()
     if not enabled:
         p.unlink(missing_ok=True)

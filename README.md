@@ -1,7 +1,8 @@
-# wAIfu: un'assistente anime per il tuo PC
+# sofIA: il tuo assistente vocale 3D per il PC
 
-Un'assistente vocale con l'aspetto di una ragazza anime 3D (modello **VRM**), sempre presente
-in un angolo dello schermo. Si attiva quando la chiami per nome, ti ascolta, risponde a voce
+Un assistente vocale con l'aspetto di un personaggio anime 3D (modello **VRM**): ragazza, ragazzo
+o il modello che preferisci, sempre presente in un angolo dello schermo. Si chiama *Sofia*, ma
+puoi dargli il nome che vuoi. Si attiva quando lo chiami per nome, ti ascolta, risponde a voce
 con il labiale sincronizzato e può **agire sul PC**: aprire app e siti, leggere le email,
 controllare volume e musica, impostare timer, spegnere o bloccare il computer.
 
@@ -13,7 +14,7 @@ Funziona su **Linux** e **Windows**.
 | Wake word | VAD + Whisper `base` che riconosce il nome (oppure openWakeWord) | locale |
 | Trascrizione | faster-whisper `base` (o più grande se hai una GPU), italiano | locale |
 | Cervello | Claude (`claude-opus-5-5`) con tool use | cloud (API Anthropic) |
-| Voce | Kokoro `if_sara` (oppure Piper `it_IT-paola-medium`, più veloce) | locale |
+| Voce | Kokoro `if_sara` / `im_nicola` (oppure Piper `paola` / `riccardo`, più veloce) | locale |
 
 Solo il testo della conversazione va all'API di Claude; l'audio resta sul PC.
 
@@ -40,7 +41,7 @@ sudo apt install libportaudio2 python3-tk python3-venv   # Fedora: portaudio pyt
 La trasparenza della finestra richiede un compositor (GNOME, KDE, Picom, ecc.). Su Wayland
 puro alcune funzioni (posizione e "sempre in primo piano") dipendono dal compositor: se
 qualcosa non va, avvia la sessione X11 o lancia con `./avvia.sh --ozone-platform=x11`.
-L'avvio automatico usa `~/.config/autostart/waifu.desktop`.
+L'avvio automatico usa `~/.config/autostart/sofia.desktop`.
 
 ### Windows
 Installa [Python](https://www.python.org/downloads/windows/) (spunta *Add python.exe to PATH*) e
@@ -143,7 +144,9 @@ di CPU quando nella stanza si parla. Per un rilevatore dedicato, più leggero:
 ## Struttura
 
 ```
-backend/waifu/
+installer/
+  installa_gui.py  installer grafico e finestra Impostazioni
+backend/waifu/   (il pacchetto Python conserva il nome storico)
   assistant.py   ciclo principale: attesa → ascolto → risposta → voce
   wakeword.py    rilevamento del nome (Whisper o openWakeWord)
   audio.py       microfono e fine frase (VAD)

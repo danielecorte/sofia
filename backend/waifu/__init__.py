@@ -1,1 +1,1 @@
-"""wAIfu: assistente vocale desktop con avatar VRM."""
+"""sofIA: assistente vocale desktop con avatar VRM."""

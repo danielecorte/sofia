@@ -1,4 +1,4 @@
-# Configurazione di wAIfu. Copia questo file in config.yaml e modificalo.
+# Configurazione di sofIA. Copia questo file in config.yaml e modificalo.
 # I campi che ometti prendono i valori predefiniti di backend/waifu/config.py.
 
 assistant:
