@@ -250,6 +250,7 @@ function buildMenu() {
     },
     { label: 'Dimensione originale', click: () => resizeAvatar(640) },
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
+    { label: 'Personalizza avatar…', click: openEditor },
     { label: 'Impostazioni…', click: () => openSetup(false) },
     { label: 'Controlla aggiornamenti…', click: () => checkForUpdates(true) },
     { type: 'separator' },
@@ -463,19 +464,106 @@ setupHandle('setup:finish', async () => {
   }
 });
 
+// ---------------------------------------------------------------- editor dell'avatar
+
+let editorWin = null;
+
+function openEditor() {
+  if (editorWin && !editorWin.isDestroyed()) {
+    editorWin.show();
+    editorWin.focus();
+    return;
+  }
+  editorWin = new BrowserWindow({
+    width: 980,
+    height: 680,
+    minWidth: 760,
+    minHeight: 520,
+    title: "Editor dell'avatar",
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-editor.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  editorWin.removeMenu();
+  editorWin.loadFile(path.join(__dirname, 'renderer', 'editor.html'));
+  editorWin.once('ready-to-show', () => editorWin.show());
+  editorWin.on('closed', () => { editorWin = null; });
+}
+
+function editorHandle(channel, fn) {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (!editorWin || editorWin.isDestroyed() || e.sender !== editorWin.webContents) throw new Error('non consentito');
+    return fn(e, ...args);
+  });
+}
+
+editorHandle('editor:info', () => {
+  const model = currentModel();
+  return { model, name: model ? path.basename(model) : '', look: readLook(model) };
+});
+
+editorHandle('editor:read-model', () => {
+  const model = currentModel();
+  if (!model) throw new Error('nessun modello');
+  const buf = fs.readFileSync(model);
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+});
+
+editorHandle('editor:save', (_e, look) => {
+  const model = currentModel();
+  if (!model) throw new Error('nessun modello');
+  // Solo i campi previsti, con valori controllati (il renderer li normalizza di nuovo quando li legge).
+  const clean = { colors: {}, head: 1, smile: 0 };
+  for (const [k, v] of Object.entries(look?.colors || {})) {
+    if (typeof k === 'string' && k.length <= 120 && /^#[0-9a-f]{6}$/i.test(v)) clean.colors[k] = v;
+  }
+  const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+  clean.head = num(look?.head, 0.8, 1.3, 1);
+  clean.smile = num(look?.smile, 0, 0.5, 0);
+  const pick = (v, allowed) => (allowed.includes(v) ? v : '');
+  clean.ears = pick(look?.ears, ['cat', 'fox', 'bunny', 'bear']);
+  clean.tail = pick(look?.tail, ['cat', 'fox']);
+  clean.horns = pick(look?.horns, ['devil']);
+  clean.extraColor = /^#[0-9a-f]{6}$/i.test(look?.extraColor) ? look.extraColor : '#e8a05c';
+  fs.writeFileSync(lookFile(model), JSON.stringify(clean, null, 1));
+  if (win && !win.isDestroyed()) win.webContents.reload(); // l'avatar riparte col nuovo aspetto
+  return true;
+});
+
 // ---------------------------------------------------------------- IPC dell'avatar
 
 function fromAvatar(e) {
   return win && !win.isDestroyed() && e.sender === win.webContents;
 }
 
-ipcMain.handle('get-config', () => {
-  let model = null;
+function currentModel() {
   try {
     const files = fs.readdirSync(AVATAR_DIR).filter((f) => f.toLowerCase().endsWith('.vrm')).sort();
-    if (files.length) model = path.join(AVATAR_DIR, files[0]);
+    if (files.length) return path.join(AVATAR_DIR, files[0]);
   } catch {}
-  return { wsUrl: WS_URL, model, platform: process.platform };
+  return null;
+}
+
+// Aspetto personalizzato con l'editor: JSON accanto al modello (il .vrm non viene toccato).
+const lookFile = (model) => `${model}.look.json`;
+
+function readLook(model) {
+  if (!model) return null;
+  try {
+    return JSON.parse(fs.readFileSync(lookFile(model), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.handle('get-config', () => {
+  const model = currentModel();
+  return { wsUrl: WS_URL, model, look: readLook(model), platform: process.platform };
 });
 
 ipcMain.handle('read-model', (_e, file) => {

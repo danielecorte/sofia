@@ -112,6 +112,14 @@ la procedura guidata li scarica da lì. Per usarne un altro:
 - oppure scaricane uno da **VRoid Hub** (<https://hub.vroid.com>), rispettando la licenza dell'autore.
 
 Sceglilo nella procedura guidata (*Un mio modello*) oppure **trascinalo sulla finestra** dell'avatar.
+Vanno bene anche personaggi animali (furry, kemono) in formato VRM: serve uno scheletro umanoide, quindi
+creature a quattro zampe non si possono animare.
+
+**Personalizzarlo**: *tasto destro → Personalizza avatar…* apre l'editor con l'anteprima 3D (trascina per
+girarlo). Si cambiano i colori di capelli, sopracciglia, occhi, pelle e vestiti, si aggiungono orecchie
+(gatto, volpe, coniglio, orsetto), coda (gatto, volpe) e corna, e si regolano la grandezza della testa e il
+sorriso a riposo. Il modello `.vrm` non viene modificato: le scelte stanno in `<modello>.vrm.look.json`
+accanto al modello e si annullano con *Ripristina tutto*.
 
 ## Uso
 

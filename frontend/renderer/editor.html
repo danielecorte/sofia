@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'sha256-nFmeOoB0+7XZgZGCMBk1c1D3Eu3I9AvE8EkVArGrfdE='; style-src 'self'; connect-src blob: data:; img-src 'self' blob: data:">
+  <title>Editor dell'avatar</title>
+  <link rel="stylesheet" href="setup.css">
+  <link rel="stylesheet" href="editor.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../node_modules/three/build/three.module.js",
+        "three/addons/": "../node_modules/three/examples/jsm/",
+        "@pixiv/three-vrm": "../node_modules/@pixiv/three-vrm/lib/three-vrm.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header>
+    <h1>Editor dell'avatar</h1>
+    <p id="model-name">carico il modello…</p>
+  </header>
+
+  <div id="layout">
+    <div id="preview">
+      <canvas id="view"></canvas>
+      <div id="view-tools">
+        <button id="btn-face" type="button">Viso</button>
+        <button id="btn-body" type="button">Figura intera</button>
+        <button id="btn-smile" type="button">Prova il sorriso</button>
+      </div>
+      <p class="hint" id="view-hint">Trascina per girarlo</p>
+    </div>
+
+    <main id="panel">
+      <h2>Colori</h2>
+      <div id="parts"></div>
+      <p class="hint">Il colore sostituisce la tinta della parte e ne mantiene ombre e dettagli.
+        I bianchi e i neri cambiano meno.</p>
+
+      <h2>Orecchie, coda e corna</h2>
+      <div class="extras">
+        <label>Orecchie <select id="ears"></select></label>
+        <label>Coda <select id="tail"></select></label>
+        <label>Corna <select id="horns"></select></label>
+        <label>Colore <input id="extra-color" type="color"></label>
+      </div>
+      <p class="hint">Per un personaggio animale completo (furry, kemono) trascina sull'avatar un modello .vrm
+        già fatto, ad esempio da VRoid Hub, rispettando la licenza dell'autore.</p>
+
+      <h2>Proporzioni</h2>
+      <label class="slider">Testa
+        <input id="head" type="range" min="0.8" max="1.3" step="0.01">
+        <output id="head-out"></output>
+      </label>
+
+      <h2>Espressione</h2>
+      <label class="slider">Sorriso a riposo
+        <input id="smile" type="range" min="0" max="0.5" step="0.01">
+        <output id="smile-out"></output>
+      </label>
+
+      <p class="hint">Il modello originale non viene modificato: le scelte valgono per questo modello e si
+        possono sempre annullare. Per un avatar diverso: <i>Impostazioni…</i> o VRoid Studio.</p>
+    </main>
+  </div>
+
+  <footer>
+    <button id="btn-reset" type="button">Ripristina tutto</button>
+    <span class="spacer"></span>
+    <button id="btn-cancel" type="button">Annulla</button>
+    <button id="btn-save" type="button" class="accent">Salva</button>
+  </footer>
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

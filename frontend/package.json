@@ -36,6 +36,7 @@
       "updates.js",
       "preload.js",
       "preload-setup.js",
+      "preload-editor.js",
       "renderer/**",
       "assets/**",
       "package.json",

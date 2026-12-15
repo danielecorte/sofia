@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { animateExtras, applyLook, headTop, normalizeLook } from './look.js';
 
 const $ = (id) => document.getElementById(id);
 const cfg = await window.waifu.getConfig();
+let look = normalizeLook(cfg.look); // aspetto personalizzato con l'editor
 
 // ------------------------------------------------------------------ scena
 
@@ -38,7 +40,7 @@ function frameCamera() {
   // Inquadra dalla testa ai fianchi, lasciando spazio sopra per il fumetto.
   const head = vrm.humanoid.getNormalizedBoneNode('head');
   const hips = vrm.humanoid.getNormalizedBoneNode('hips');
-  const headY = head.getWorldPosition(new THREE.Vector3()).y + 0.12;
+  const headY = Math.max(head.getWorldPosition(new THREE.Vector3()).y + 0.12 * look.head, headTop(vrm, look) - 0.03);
   const bottomY = hips.getWorldPosition(new THREE.Vector3()).y - 0.35;
   const height = (headY - bottomY) * 1.45;
   const centerY = bottomY + height / 2;
@@ -77,6 +79,7 @@ async function loadVRM(buffer) {
     VRMUtils.deepDispose(vrm.scene);
   }
   vrm = loaded;
+  look = applyLook(vrm, cfg.look);
   axisFlip = loaded.meta?.metaVersion === '0' ? -1 : 1;
   scene.add(vrm.scene);
   if (vrm.lookAt) vrm.lookAt.target = lookTarget;
@@ -105,6 +108,7 @@ const emotion = { name: 'neutral', weight: 0, until: 0 };
 let blinkTimer = 2 + Math.random() * 3;
 let blinkPhase = -1;
 let cursor = null;
+let thinkMouth = 0;
 
 window.waifu.onCursor((p) => (cursor = p));
 
@@ -116,8 +120,9 @@ let axisFlip = 1;
 // Pose delle braccia per lato (radianti, convenzione VRM 1.0; per i VRM 0.x X e Z si capovolgono):
 //   lift  = braccio in avanti           open  = gomito che si allontana dal fianco
 //   bend  = gomito piegato in avanti     twist = avambraccio verso il centro del corpo
-//   curl  = dita piegate
-const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35 };
+//   curl  = dita piegate                 wrist = polso piegato verso il palmo
+//   point = indice disteso (0 = segue le altre dita, 1 = dritto)
+const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35, wrist: 0, point: 0 };
 const pose = (p) => ({ ...REST, ...p });
 const GESTURES = [
   { w: 3, R: pose({ lift: 0.25, open: 0.05, bend: 1.25, twist: 0.45, curl: 0.2 }) },             // spiega con la destra
@@ -128,7 +133,13 @@ const GESTURES = [
   { w: 2, R: pose({ lift: 0.1, open: 0.02, bend: 0.8, twist: 0.3, curl: 0.3 }) },                // gesto piccolo
   { w: 2 },                                                                                       // pausa: braccia giù
 ];
-const KEYS = ['lift', 'open', 'bend', 'twist', 'curl'];
+const KEYS = ['lift', 'open', 'bend', 'twist', 'curl', 'wrist', 'point'];
+
+// Posa pensierosa: indice della destra appoggiato al mento, braccio sinistro piegato sotto il gomito destro.
+const THINK = {
+  R: pose({ lift: 0.85, open: 0.1, bend: 2.55, twist: 0.4, curl: 0.95, wrist: 0.2, point: 0.8 }),
+  L: pose({ lift: 0.45, open: 0.08, bend: 1.75, twist: 1.0, curl: 0.5, wrist: 0.1 }),
+};
 
 // Molla critica per ogni valore: parte e si ferma con dolcezza, senza scatti né rimbalzi.
 function spring(value, vel, target, omega, dt) {
@@ -170,6 +181,8 @@ function updateGesture(dt) {
   if (talking) {
     gesture.timer -= dt;
     if (gesture.timer <= 0) nextGesture();
+  } else if (state === 'thinking') {
+    if (gesture.goal !== THINK) { gesture.goal = THINK; gesture.omega = 4.5; gesture.leanGoal = -0.6; }
   } else if (gesture.goal.L !== REST || gesture.goal.R !== REST) {
     gesture.goal = { L: REST, R: REST }; gesture.omega = 4; gesture.leanGoal = 0; gesture.timer = 0.3;
   }
@@ -204,8 +217,10 @@ function applyArm(side, p, f, t) {
   const active = p.bend > 0.6 ? beat.hand * 0.12 : 0;
   if (upper) upper.rotation.set(-p.lift * f, -p.twist * m, m * (-1.2 + p.open + sway) * f);
   if (lower) lower.rotation.set(0, -m * (p.bend + active), 0);
+  const hand = bone(L ? 'leftHand' : 'rightHand');
+  if (hand) hand.rotation.set(0, 0, -m * p.wrist * f);
   for (const fi of FINGERS) {
-    const extra = fi === 'Little' ? 1.25 : fi === 'Index' ? 0.8 : 1;  // il mignolo si piega di più
+    const extra = fi === 'Little' ? 1.25 : fi === 'Index' ? 0.8 * (1 - p.point) : 1;  // il mignolo si piega di più
     for (const [seg, k] of SEGMENTS) {
       const n = bone((L ? 'left' : 'right') + fi + seg);
       if (n) n.rotation.set(0, 0, -m * p.curl * k * extra * f);
@@ -237,7 +252,7 @@ function animate() {
     // Testa: inclinata quando ascolta, "pensierosa" quando pensa, annuisce quando parla.
     let tiltZ = 0, tiltX = 0;
     if (state === 'listening') { tiltZ = 0.12; tiltX = 0.05; }
-    else if (state === 'thinking') { tiltZ = -0.08; tiltX = -0.1 + Math.sin(t * 2) * 0.02; }
+    else if (state === 'thinking') { tiltZ = -0.16 + Math.sin(t * 0.9) * 0.03; tiltX = -0.12; }
     else if (state === 'speaking') { tiltX = beat.nod * 0.06 + Math.sin(t * 1.7) * 0.02; tiltZ = gesture.lean * -0.04; }
     if (head) {
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, tiltZ * f, 0.08);
@@ -245,8 +260,12 @@ function animate() {
     }
     if (neck) neck.rotation.y = Math.sin(t * 0.4) * 0.05;
 
-    // Sguardo: segue il cursore del mouse.
-    if (cursor) {
+    // Sguardo: in alto di lato quando pensa, altrimenti segue il cursore del mouse.
+    if (state === 'thinking') {
+      const head3 = bone('head').getWorldPosition(new THREE.Vector3());
+      const drift = Math.sin(t * 0.7) * 0.15;
+      lookTarget.position.lerp(new THREE.Vector3(head3.x - 0.6 + drift, head3.y + 0.55, camera.position.z), 0.05);
+    } else if (cursor) {
       const nx = (cursor.x / cursor.w) * 2 - 1;
       const ny = (cursor.y / cursor.h) * 2 - 1;
       const head3 = bone('head').getWorldPosition(new THREE.Vector3());
@@ -271,12 +290,18 @@ function animate() {
       for (const name of ['happy', 'sad', 'angry', 'surprised', 'relaxed']) {
         em.setValue(name, name === emotion.name ? emotion.weight * 0.8 : 0);
       }
+      // Sorriso a riposo scelto nell'editor (le emozioni lo sostituiscono mentre durano).
+      if (look.smile && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, look.smile * (1 - emotion.weight * 2)));
       if (state === 'listening' && emotion.weight < 0.1) em.setValue('happy', 0.25);
+      // "Mmh...": bocca un po' a cuore mentre pensa.
+      thinkMouth = THREE.MathUtils.lerp(thinkMouth, state === 'thinking' ? 0.22 : 0, 0.06);
       // Lip-sync: apertura dalla voce, con un po' di varietà di vocali.
       const vowel = Math.sin(t * 9) > 0.3 ? 'oh' : 'aa';
       em.setValue('aa', vowel === 'aa' ? mouthLevel : mouthLevel * 0.3);
       em.setValue('oh', vowel === 'oh' ? mouthLevel * 0.8 : 0);
+      em.setValue('ou', thinkMouth);
     }
+    animateExtras(vrm, t);
     vrm.update(dt);
   }
   renderer.render(scene, camera);
@@ -591,6 +616,7 @@ window.addEventListener('drop', async (e) => {
   const data = await file.arrayBuffer();
   try {
     await window.waifu.importModel(file.name, new Uint8Array(data));
+    Object.assign(cfg, await window.waifu.getConfig()); // il look del nuovo modello (se era già stato personalizzato)
     await loadVRM(data);
     showBubble('', 'Ti piace il mio nuovo aspetto?');
   } catch (err) {
