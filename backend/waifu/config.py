@@ -61,6 +61,7 @@ DEFAULTS: dict[str, Any] = {
         "email": False,
         "run_command": False,
         "workspace": True,
+        "home_assistant": False,
         "apps": {},
     },
     "email": {
@@ -69,6 +70,11 @@ DEFAULTS: dict[str, Any] = {
         "username": "",
         "password_env": "WAIFU_EMAIL_PASSWORD",
         "mailbox": "INBOX",
+    },
+    "home_assistant": {
+        "url": "",
+        "token_env": "HOME_ASSISTANT_TOKEN",
+        "verify_ssl": True,
     },
 }
 

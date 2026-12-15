@@ -21,6 +21,7 @@
       <ol class="steps">
         <li>inserisci la tua API key di Claude</li>
         <li>scegli avatar, voce e nome</li>
+        <li>se vuoi, collega Home Assistant per comandare la casa</li>
         <li>scarico voce, riconoscimento vocale e modello 3D (circa 500 MB, una volta sola)</li>
       </ol>
       <p class="hint">Il riconoscimento vocale e la voce funzionano sul tuo PC: ad Anthropic va solo il testo delle conversazioni.</p>
@@ -76,6 +77,30 @@
     <section data-page="options" data-title="Opzioni" data-sub="Ultimi dettagli">
       <label class="check"><input id="autostart" type="checkbox"> Avvia all'avvio del sistema operativo</label>
       <p class="hint" id="autostart-hint"></p>
+
+      <h2>Casa</h2>
+      <label class="check"><input id="ha-enabled" type="checkbox"> Home Assistant</label>
+      <p class="hint">Comanda a voce luci, prese, termostati, tapparelle e scene della tua casa.</p>
+      <div id="ha-fields" class="hidden">
+        <label class="field">Indirizzo
+          <input id="ha-url" type="text" autocomplete="off" spellcheck="false" placeholder="http://homeassistant.local:8123">
+        </label>
+        <label class="field">Token di accesso a lunga durata
+          <span class="row">
+            <input id="ha-token" type="password" autocomplete="off" spellcheck="false" placeholder="eyJ…">
+            <label class="inline"><input id="ha-token-show" type="checkbox"> Mostra</label>
+          </span>
+        </label>
+        <p id="ha-saved" class="hint hidden"></p>
+        <div class="row">
+          <button id="btn-ha-verify" type="button">Verifica la connessione</button>
+          <span id="ha-status" class="status"></span>
+        </div>
+        <p class="hint">Il token si crea in Home Assistant: clic sul tuo nome in basso a sinistra → scheda
+          <i>Sicurezza</i> → <i>Token di accesso a lungo termine</i> → <i>Crea token</i>. Resta sul tuo PC.
+          Serrature, allarmi e tapparelle chiedono sempre conferma prima di agire.</p>
+      </div>
+
       <h2>Riepilogo</h2>
       <dl id="summary"></dl>
     </section>

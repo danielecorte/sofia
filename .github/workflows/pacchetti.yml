@@ -1,6 +1,7 @@
 # Compila i pacchetti di sofIA: setup .exe (Windows), AppImage e .deb (Linux).
 # - avvio manuale (Actions -> Pacchetti -> Run workflow): pacchetti scaricabili tra gli artifact;
 # - tag v* (es. v0.2.0): pacchetti pubblicati in una Release (pre-release se il tag ha un "-").
+#   La Release contiene anche latest.yml / latest-linux.yml: l'app li legge per aggiornarsi da sola.
 name: Pacchetti
 
 on:
@@ -54,10 +55,15 @@ jobs:
 
       - name: App (electron-builder)
         working-directory: frontend
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           npm ci
+          # La versione del pacchetto viene dal tag (v0.2.0 -> 0.2.0): serve agli aggiornamenti automatici.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+          fi
           npx electron-builder --publish never
 
       - uses: actions/upload-artifact@v4
@@ -67,6 +73,8 @@ jobs:
             dist/*.exe
             dist/*.AppImage
             dist/*.deb
+            dist/*.blockmap
+            dist/latest*.yml
           if-no-files-found: error
 
   release:

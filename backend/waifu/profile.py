@@ -68,31 +68,39 @@ def valid_name(name: str) -> bool:
 
 # =========================================================== chiave API (.env)
 
-def read_key() -> str:
+def read_env(name: str) -> str:
     try:
         for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-            if line.strip().startswith("ANTHROPIC_API_KEY="):
+            if line.strip().startswith(name + "="):
                 return line.split("=", 1)[1].strip().strip('"').strip("'")
     except OSError:
         pass
     return ""
 
 
-def write_key(key: str) -> None:
+def write_env(name: str, value: str) -> None:
     lines = []
     if ENV_FILE.exists():
         lines = [l for l in ENV_FILE.read_text(encoding="utf-8").splitlines()
-                 if not l.strip().startswith("ANTHROPIC_API_KEY=")]
+                 if not l.strip().startswith(name + "=")]
     if not lines:
         lines = ["# Chiavi segrete di sofIA: non condividere questo file."]
-    if key:
-        lines.append(f"ANTHROPIC_API_KEY={key}")
+    if value:
+        lines.append(f"{name}={value}")
     ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
     try:
         ENV_FILE.chmod(0o600)
     except OSError:
         pass
+
+
+def read_key() -> str:
+    return read_env("ANTHROPIC_API_KEY")
+
+
+def write_key(key: str) -> None:
+    write_env("ANTHROPIC_API_KEY", key)
 
 
 def looks_like_key(key: str) -> bool:
@@ -190,6 +198,13 @@ def set_persona(text: str, persona: str) -> str:
     return text[:span[0]] + "".join(f"    {l}\n" for l in lines) + text[span[1]:]
 
 
+def ensure_section(text: str, section: str, body: str) -> str:
+    """Aggiunge in fondo la sezione `section:` (con `body` già indentato) se manca."""
+    if re.search(rf"^{re.escape(section)}:", text, re.M):
+        return text
+    return text.rstrip("\n") + f"\n\n{section}:\n{body}"
+
+
 def config_text() -> str:
     if CONFIG_FILE.exists():
         return CONFIG_FILE.read_text(encoding="utf-8")
@@ -217,6 +232,45 @@ def apply_profile(name: str, gender: str) -> list[str]:
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_FILE.write_text(text, encoding="utf-8")
     return notes
+
+
+# =========================================================== Home Assistant
+
+HA_SECTION = (
+    '  url: ""                      # es. "http://homeassistant.local:8123"\n'
+    '  token_env: "HOME_ASSISTANT_TOKEN"      # il token sta in questa variabile (o nel file .env)\n'
+    "  verify_ssl: true             # false se usi https con un certificato autofirmato\n"
+)
+
+
+def ha_token_env(text: str | None = None) -> str:
+    return get_scalar(text or config_text(), "home_assistant", "token_env") or "HOME_ASSISTANT_TOKEN"
+
+
+def apply_home_assistant(enabled: bool, url: str, token: str | None) -> None:
+    """Attiva o disattiva Home Assistant in config.yaml; il token va nel file .env."""
+    from .homeassistant import normalize_url
+
+    text = ensure_section(config_text(), "home_assistant", HA_SECTION)
+    text = set_scalar(text, "tools", "home_assistant", "true" if enabled else "false", after="email")
+    if enabled or url:
+        text = set_scalar(text, "home_assistant", "url", _yaml_str(normalize_url(url)))
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(text, encoding="utf-8")
+    if token is not None:
+        write_env(ha_token_env(text), token.strip())
+
+
+def verify_home_assistant(url: str, token: str) -> tuple[bool, str]:
+    from .homeassistant import HomeAssistant, normalize_url, valid_url
+
+    url = normalize_url(url)
+    if not valid_url(url):
+        return False, "Indirizzo non valido: ad esempio http://homeassistant.local:8123"
+    if not token:
+        return False, "Manca il token di accesso."
+    verify = (get_scalar(config_text(), "home_assistant", "verify_ssl") or "true").lower() != "false"
+    return HomeAssistant(url, token, verify_ssl=verify).check()
 
 
 # =========================================================== download
@@ -333,6 +387,7 @@ def read_profile() -> dict:
     gender = gender if gender in VOICES else "female"
     model = current_model()
     key = read_key()
+    ha_token = read_env(ha_token_env(text))
     return {
         "configured": CONFIG_FILE.exists() and model is not None,
         "installed": INSTALLED,
@@ -342,6 +397,10 @@ def read_profile() -> dict:
         "model": str(model) if model else "",
         "has_key": bool(key),
         "key_hint": ("…" + key[-4:]) if key else "",
+        "ha_enabled": (get_scalar(text, "tools", "home_assistant") or "").lower() == "true",
+        "ha_url": get_scalar(text, "home_assistant", "url") or "",
+        "has_ha_token": bool(ha_token),
+        "ha_token_hint": ("…" + ha_token[-4:]) if ha_token else "",
         "avatars": {k: {"label": a["label"], "model": a["model"]} for k, a in AVATARS.items()},
         "voices": {k: v["label"] for k, v in VOICES.items()},
     }

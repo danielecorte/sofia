@@ -28,6 +28,11 @@ input[type=text], input[type=password] {
 input[type=text]:focus, input[type=password]:focus { outline: 2px solid #e0457b55; border-color: #e0457b; }
 #key { flex: 1; min-width: 300px; font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
 #name { width: 260px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; color: #6b5d66; font-size: 13px; }
+.field input { color: #2b2330; }
+#ha-url { width: 100%; max-width: 460px; }
+#ha-token { flex: 1; min-width: 300px; font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
+.field .row { margin: 0; }
 button {
   font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid #cdbfc8; background: #fff; color: #2b2330; cursor: pointer;
 }

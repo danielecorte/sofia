@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import collections
 import queue
+import sys
+import time
 from typing import Callable, Optional
 
 import numpy as np
@@ -65,6 +67,7 @@ class Microphone:
             ) from e
         self._q: queue.Queue[bytes] = queue.Queue(maxsize=500)
         self.enabled = True
+        self.last_frame = time.monotonic()  # ultimo blocco arrivato dalla scheda audio (anche se in pausa)
         self._stream = sd.RawInputStream(
             samplerate=SAMPLE_RATE,
             blocksize=FRAME_SAMPLES,
@@ -75,6 +78,7 @@ class Microphone:
         )
 
     def _callback(self, indata, frames, time_info, status):  # thread audio
+        self.last_frame = time.monotonic()
         if not self.enabled:
             return
         try:
@@ -83,7 +87,12 @@ class Microphone:
             pass  # il consumatore è indietro: scarta
 
     def start(self):
+        self.last_frame = time.monotonic()
         self._stream.start()
+
+    def silent_for(self) -> float:
+        """Secondi da quando la scheda audio non manda più nulla (0 se funziona)."""
+        return time.monotonic() - self.last_frame
 
     def stop(self):
         self._stream.stop()
@@ -102,6 +111,15 @@ class Microphone:
                 self._q.get_nowait()
             except queue.Empty:
                 return
+
+
+NO_AUDIO_MESSAGE = (
+    "Il microfono non manda audio, quindi non ti sento. "
+    + ("Su Linux succede quando PulseAudio e PipeWire sono attivi insieme, ad esempio dopo un aggiornamento "
+       "del sistema: rilancia l'installer di sofIA (lo sistema lui) oppure installa pipewire-pulse."
+       if sys.platform.startswith("linux") else
+       "Controlla che sia collegato e che le app possano usarlo (Impostazioni → Privacy → Microfono).")
+)
 
 
 class UtteranceRecorder:

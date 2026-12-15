@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('setup', {
   info: () => ipcRenderer.invoke('setup:info'),
   pickModel: () => ipcRenderer.invoke('setup:pick-model'),
   verifyKey: (key) => ipcRenderer.invoke('setup:verify-key', key),
+  verifyHa: (opts) => ipcRenderer.invoke('setup:verify-ha', opts),
   openKeysPage: () => ipcRenderer.invoke('setup:open-keys-page'),
   run: (opts) => ipcRenderer.invoke('setup:run', opts),
   finish: () => ipcRenderer.invoke('setup:finish'),

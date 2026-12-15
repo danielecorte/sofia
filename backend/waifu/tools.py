@@ -361,8 +361,58 @@ class ToolBox:
                 confirm=lambda a: f"Vuoi che esegua questo comando? {a['command']}",
             ))
 
+        if t.get("home_assistant"):
+            self._add_home_assistant_tools()
+
         if t.get("workspace", True):
             self._add_workspace_tools()
+
+    def _add_home_assistant_tools(self):
+        from .homeassistant import HomeAssistant, needs_confirmation
+
+        c = self.cfg["home_assistant"]
+        token = os.environ.get(c.get("token_env") or "HOME_ASSISTANT_TOKEN", "")
+        if not c.get("url") or not token:
+            print("[tools] Home Assistant attivo ma senza indirizzo o token: strumenti non disponibili")
+            return
+        ha = HomeAssistant(c["url"], token, verify_ssl=c.get("verify_ssl", True))
+        S = {"type": "string"}
+        self._add(Tool(
+            "ha_find_entities",
+            "Cerca dispositivi e sensori della casa in Home Assistant (luci, prese, termostati, tapparelle, "
+            "sensori, media player...). Restituisce entity_id, nome, stanza e stato attuale. Usalo per trovare "
+            "l'entity_id giusto prima di comandare qualcosa, o per rispondere a domande sulla casa.",
+            _obj({
+                "query": {**S, "description": "Parole da cercare in nome, stanza o entity_id (es. 'cucina', "
+                                              "'temperatura soggiorno'). Vuoto = tutto."},
+                "domain": {**S, "description": "Filtra per dominio, es. light, switch, sensor, climate, cover"},
+            }, []),
+            lambda query="", domain="": ha.find_entities(query, domain),
+        ))
+        self._add(Tool(
+            "ha_get_state",
+            "Legge lo stato dettagliato di un'entità di Home Assistant (con attributi come luminosità, "
+            "temperatura, posizione).",
+            _obj({"entity_id": {**S, "description": "es. light.cucina"}}, ["entity_id"]),
+            lambda entity_id: ha.get_state(entity_id),
+        ))
+        self._add(Tool(
+            "ha_call_service",
+            "Comanda la casa con un servizio di Home Assistant. Esempi: light.turn_on (data: brightness_pct, "
+            "color_name, color_temp_kelvin), light.turn_off, switch.toggle, climate.set_temperature "
+            "(data: temperature), cover.open_cover / close_cover / set_cover_position (data: position), "
+            "media_player.volume_set (data: volume_level 0-1), scene.turn_on, script.turn_on, vacuum.start. "
+            "entity_id può contenere più entità separate da virgola. Se non conosci l'entity_id, cercalo prima "
+            "con ha_find_entities.",
+            _obj({
+                "domain": {**S, "description": "es. light"},
+                "service": {**S, "description": "es. turn_on"},
+                "entity_id": S,
+                "data": {"type": "object", "description": "Parametri del servizio (facoltativi)"},
+            }, ["domain", "service"]),
+            lambda domain, service, entity_id="", data=None: ha.call_service(domain, service, entity_id, data),
+            confirm=needs_confirmation,
+        ))
 
     def _add_workspace_tools(self):
         ws = self.workspace

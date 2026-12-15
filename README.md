@@ -67,12 +67,28 @@ apre la stessa procedura guidata. Dai sorgenti i dati stanno nella cartella del 
 ### Compilare i pacchetti
 
 La GitHub Action [`pacchetti.yml`](.github/workflows/pacchetti.yml) compila setup `.exe`, AppImage e
-`.deb`: avviala a mano da *Actions*, oppure crea un tag `v…` per pubblicarli in una Release.
+`.deb`: avviala a mano da *Actions*, oppure crea un tag `v…` per pubblicarli in una Release. Con un tag
+la versione dei pacchetti viene dal tag (`v0.2.0` → 0.2.0) e la Release contiene anche `latest.yml` e
+`latest-linux.yml`, che servono agli aggiornamenti automatici.
 In locale (un sistema alla volta):
 ```bash
 cd backend && .venv/bin/python -m pip install pyinstaller && .venv/bin/python -m PyInstaller --noconfirm sofia-backend.spec
 cd ../frontend && npm run dist          # risultato in dist/
 ```
+
+### Aggiornamenti
+
+sofIA controlla da sola le [Release](https://github.com/danielecorte/sofia/releases) mezzo minuto dopo
+l'avvio e poi ogni 6 ore; si può anche chiedere con *tasto destro → Controlla aggiornamenti…*. Se c'è
+una versione nuova chiede se aggiornare (*Aggiorna*, *Più tardi*, *Salta questa versione*):
+
+- **Windows** (setup `.exe`) e **AppImage**: scarica, installa e riapre sofIA;
+- **.deb**: scarica il pacchetto e lo installa chiedendo la password del computer;
+- **dai sorgenti**: se la cartella è un clone git senza modifiche fa `git pull` e apre l'installer per
+  aggiornare le librerie; altrimenti spiega come farlo a mano.
+
+Chi usa una beta riceve anche le beta; gli altri solo le versioni stabili. Le impostazioni, la chiave e
+gli avatar restano. Per disattivare il controllo: variabile d'ambiente `SOFIA_NO_UPDATES=1`.
 
 ### Accesso a Claude
 Il modo più semplice, sul tuo PC, è accedere dal browser con il tuo account Claude Console
@@ -137,6 +153,26 @@ Sicurezza:
 
 Per disattivare tutto: `tools.workspace: false` in `config.yaml`.
 
+## Home Assistant
+
+sofIA può comandare la casa tramite [Home Assistant](https://www.home-assistant.io/): luci, prese,
+termostati, tapparelle, media player, scene e script, e rispondere a domande sui sensori.
+
+Si attiva nella procedura guidata (al primo avvio o da *tasto destro → Impostazioni…*, pagina
+*Opzioni*): spunta **Home Assistant**, scrivi l'indirizzo (es. `http://homeassistant.local:8123`) e
+incolla un **token di accesso a lunga durata** (in Home Assistant: clic sul tuo nome in basso a
+sinistra → *Sicurezza* → *Token di accesso a lungo termine* → *Crea token*). Il pulsante *Verifica la
+connessione* controlla subito indirizzo e token.
+
+L'indirizzo finisce in `config.yaml` (`tools.home_assistant` e sezione `home_assistant`), il token nel
+file `.env` (`HOME_ASSISTANT_TOKEN`). Con `https` e un certificato autofirmato imposta
+`home_assistant.verify_ssl: false`.
+
+Esempi: *"accendi la luce della cucina al 50%"*, *"che temperatura c'è in sala?"*, *"metti il
+termostato a 20 gradi"*, *"attiva la scena cinema"*. Serrature, allarmi, tapparelle e ogni servizio
+fuori dai dispositivi comuni (luci, prese, clima, media player, scene...) **chiedono conferma** prima
+di agire. Nomi e stati delle entità vengono mandati a Claude per rispondere.
+
 ## Configurazione (`config.yaml`)
 
 - `assistant.name` e `wake_word.words`: **il nome dell'assistente**. Scegli un nome italiano
@@ -160,6 +196,21 @@ Per disattivare tutto: `tools.workspace: false` in `config.yaml`.
 - **Comandi di shell arbitrari** (`tools.run_command`) sono disattivati di default. Se li attivi,
   ogni comando chiede conferma, ma valuta bene il rischio.
 - Musica su Linux: installa `playerctl`.
+
+### Non mi sente (Linux)
+Se il microfono smette di mandare audio, l'avatar lo dice in un fumetto. La causa più comune, dopo un
+aggiornamento del sistema (es. Debian 12 → 13), è avere **PulseAudio e PipeWire attivi insieme** senza
+`pipewire-pulse`: i due si contendono la scheda audio. L'installer dai sorgenti (`./installa.sh`) lo
+controlla e, se lo trova, lo sistema: installa `pipewire-pulse` (chiede la password) e spegne PulseAudio
+per il tuo utente. Se non inserisci la password, tiene PulseAudio e spegne WirePlumber
+(si annulla con `systemctl --user unmask wireplumber.service`). A mano, su Debian/Ubuntu:
+
+```bash
+sudo apt install pipewire-pulse
+systemctl --user --now disable pulseaudio.service pulseaudio.socket
+systemctl --user mask pulseaudio.service pulseaudio.socket
+systemctl --user --now enable pipewire.socket pipewire-pulse.socket wireplumber.service
+```
 
 ### Wake word addestrata (facoltativo)
 Il riconoscimento predefinito usa Whisper e funziona subito con qualsiasi nome, ma usa un po'

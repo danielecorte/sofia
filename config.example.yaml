@@ -64,6 +64,7 @@ tools:
   media: true                  # volume e play/pausa
   timers: true
   email: false                 # attiva dopo aver compilato la sezione email
+  home_assistant: false        # comanda la casa: compila la sezione home_assistant (o usa la procedura guidata)
   workspace: true              # lavora nella cartella che trascini sulla finestra (file, codice, documenti, presentazioni)
   run_command: false           # esegue comandi di shell arbitrari (sempre con conferma). Attiva solo se sai cosa fai.
   apps:                        # nome pronunciato -> comando
@@ -80,3 +81,8 @@ email:
   username: "tuo.indirizzo@gmail.com"
   password_env: "WAIFU_EMAIL_PASSWORD"   # la password (per Gmail: "password per le app") sta in questa variabile d'ambiente
   mailbox: "INBOX"
+
+home_assistant:
+  url: ""                      # es. "http://homeassistant.local:8123"
+  token_env: "HOME_ASSISTANT_TOKEN"      # il token di accesso a lunga durata sta in questa variabile (o nel file .env)
+  verify_ssl: true             # false se usi https con un certificato autofirmato

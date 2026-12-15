@@ -2,11 +2,14 @@
 
     python -m waifu profile       -> stampa le scelte attuali (JSON)
     python -m waifu verify-key    <- chiave su stdin             -> {"ok": true|false|null, "message": ...}
+    python -m waifu verify-ha     <- {"url", "token"} su stdin  -> {"ok": true|false, "message": ...}
     python -m waifu setup         <- JSON su stdin               -> eventi JSON, uno per riga
 
 JSON di `setup`: {"name": "Sofia", "avatar": "female|male|custom", "model": "/percorso.vrm",
-"voice": "female|male", "key": "sk-ant-..."}; senza "key" la chiave salvata resta com'è.
-La chiave arriva sempre da stdin, mai dalla riga di comando.
+"voice": "female|male", "key": "sk-ant-...",
+"home_assistant": {"enabled": true, "url": "http://...:8123", "token": "..."}}; senza "key" la chiave
+salvata resta com'è (lo stesso per "token" di Home Assistant, e senza "home_assistant" non cambia nulla).
+Chiavi e token arrivano sempre da stdin, mai dalla riga di comando.
 """
 from __future__ import annotations
 
@@ -52,6 +55,16 @@ def cmd_setup() -> int:
         emit("error", message="Scelta di avatar o voce non valida.")
         return 1
     key = req.get("key")
+    ha = req.get("home_assistant")
+    if ha is not None and not isinstance(ha, dict):
+        emit("error", message="Impostazioni di Home Assistant non valide.")
+        return 1
+    if ha and ha.get("enabled"):
+        from .homeassistant import normalize_url, valid_url
+
+        if not valid_url(normalize_url(str(ha.get("url", "")))):
+            emit("error", message="Indirizzo di Home Assistant non valido (es. http://homeassistant.local:8123).")
+            return 1
 
     steps = [
         ("Scarico la voce", lambda: profile.download_voices(voice, log)),
@@ -62,6 +75,10 @@ def cmd_setup() -> int:
     ]
     if key is not None:
         steps.append(("Salvo la chiave", lambda: profile.write_key(str(key).strip())))
+    if ha is not None:
+        token = ha.get("token")
+        steps.append(("Configuro Home Assistant", lambda: profile.apply_home_assistant(
+            bool(ha.get("enabled")), str(ha.get("url", "")), None if token is None else str(token))))
     notes: list[str] = []
     title = ""
     try:
@@ -72,10 +89,18 @@ def cmd_setup() -> int:
         saved = profile.read_key()
         status = profile.verify_key(saved) if saved else (None, "Nessuna chiave: accedi con «ant auth login».")
         log(status[1])
+        ha_status = None
+        if ha and ha.get("enabled"):
+            text = profile.config_text()
+            ok, msg = profile.verify_home_assistant(
+                profile.get_scalar(text, "home_assistant", "url") or "",
+                profile.read_env(profile.ha_token_env(text)))
+            ha_status = {"ok": ok, "message": msg}
+            log(f"Home Assistant: {msg}")
     except Exception as e:  # noqa: BLE001
         emit("error", message=f"{title}: {e}")
         return 1
-    emit("done", notes=notes, key={"ok": status[0], "message": status[1]})
+    emit("done", notes=notes, key={"ok": status[0], "message": status[1]}, home_assistant=ha_status)
     return 0
 
 
@@ -85,6 +110,17 @@ def cmd_verify_key() -> int:
         print(json.dumps({"ok": False, "message": "Inserisci prima la chiave."}, ensure_ascii=False))
         return 0
     ok, msg = profile.verify_key(key)
+    print(json.dumps({"ok": ok, "message": msg}, ensure_ascii=False))
+    return 0
+
+
+def cmd_verify_ha() -> int:
+    try:
+        req = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        req = {}
+    token = str(req.get("token") or "").strip() or profile.read_env(profile.ha_token_env())
+    ok, msg = profile.verify_home_assistant(str(req.get("url") or ""), token)
     print(json.dumps({"ok": ok, "message": msg}, ensure_ascii=False))
     return 0
 
@@ -144,6 +180,8 @@ def run(argv: list[str]) -> int:
         return 0
     if cmd == "verify-key":
         return cmd_verify_key()
+    if cmd == "verify-ha":
+        return cmd_verify_ha()
     if cmd == "setup":
         return cmd_setup()
     print(f"comando sconosciuto: {cmd}", file=sys.stderr)

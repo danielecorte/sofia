@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const { initUpdates, checkForUpdates } = require('./updates');
 
 const ROOT = path.resolve(__dirname, '..');
 const WS_URL = process.env.WAIFU_WS_URL || 'ws://127.0.0.1:8765';
@@ -250,6 +251,7 @@ function buildMenu() {
     { label: 'Dimensione originale', click: () => resizeAvatar(640) },
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
     { label: 'Impostazioni…', click: () => openSetup(false) },
+    { label: 'Controlla aggiornamenti…', click: () => checkForUpdates(true) },
     { type: 'separator' },
     { label: 'Esci', click: () => { quitting = true; app.quit(); } },
   ]);
@@ -401,6 +403,11 @@ setupHandle('setup:verify-key', async (_e, key) => {
   return JSON.parse(await runBackendTool(['verify-key'], key));
 });
 
+setupHandle('setup:verify-ha', async (_e, opts) => {
+  const req = { url: String(opts?.url || ''), token: String(opts?.token || '') }; // token vuoto = quello salvato
+  return JSON.parse(await runBackendTool(['verify-ha'], JSON.stringify(req)));
+});
+
 setupHandle('setup:open-keys-page', () => shell.openExternal('https://platform.claude.com/settings/keys'));
 
 setupHandle('setup:run', async (e, opts) => {
@@ -411,6 +418,11 @@ setupHandle('setup:run', async (e, opts) => {
     voice: String(opts.voice || ''),
   };
   if (typeof opts.key === 'string') req.key = opts.key; // assente = mantieni la chiave salvata
+  const ha = opts.homeAssistant;
+  if (ha && typeof ha === 'object') {
+    req.home_assistant = { enabled: !!ha.enabled, url: String(ha.url || '') };
+    if (typeof ha.token === 'string') req.home_assistant.token = ha.token; // assente = mantieni il token
+  }
   const send = (ev) => { if (!e.sender.isDestroyed()) e.sender.send('setup:event', ev); };
   let result = null;
   try {
@@ -546,10 +558,26 @@ ipcMain.on('focus-input', (e) => {
 
 // ---------------------------------------------------------------- avvio
 
+// Stato degli aggiornamenti: suggerimento dell'icona nella tray e barra nella taskbar (progress 0-1, 2 = indefinita).
+function setUpdateStatus(text, progress) {
+  if (tray && !tray.isDestroyed()) tray.setToolTip(text ? `sofIA: ${text}` : 'sofIA');
+  if (win && !win.isDestroyed()) win.setProgressBar(text ? progress ?? 2 : -1);
+}
+
+let updatesStarted = false;
+
 function startApp() {
   startBackend();
   if (!win) createWindow();
   if (!tray) createTray();
+  if (!updatesStarted) {
+    updatesStarted = true;
+    initUpdates({
+      getWin: () => win,
+      setStatus: setUpdateStatus,
+      beforeInstall: async () => { quitting = true; await stopBackend(); },
+    });
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {

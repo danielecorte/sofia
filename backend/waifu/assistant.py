@@ -12,7 +12,7 @@ from typing import Callable
 
 import anthropic
 
-from .audio import Microphone, UtteranceRecorder
+from .audio import NO_AUDIO_MESSAGE, Microphone, UtteranceRecorder
 from .llm import Brain
 from .stt import Transcriber
 from .tools import ToolBox
@@ -337,12 +337,24 @@ class Assistant:
             text = self.listen(follow_up)
         self.set_state("idle")
 
+    def _check_mic(self):
+        """Avvisa una volta se la scheda audio smette di mandare blocchi (non: se c'è silenzio)."""
+        silent = self.mic.silent_for() > 8
+        if silent and not self._mic_warned:
+            print("[audio] il microfono non manda audio da 8 secondi")
+            self.send({"type": "error", "message": NO_AUDIO_MESSAGE})
+        elif not silent and self._mic_warned:
+            print("[audio] il microfono funziona di nuovo")
+        self._mic_warned = silent
+
     def run(self):
         self.mic.start()
+        self._mic_warned = False
         self.set_state("idle")
         while True:
             try:
                 self._drain_inbox()
+                self._check_mic()
                 if self.announcements:
                     self.stop_requested.clear()
                     self.send({"type": "emotion", "name": "surprised"})

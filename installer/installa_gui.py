@@ -59,6 +59,11 @@ def check_requirements() -> list[tuple[str, bool, str]]:
     out.append((f"Node.js {ver or 'non trovato'}", node_ok and bool(shutil.which("npm")),
                 "Serve Node.js 20 o più recente (con npm): installalo da nodejs.org e riapri l'installer."))
     if not IS_WIN:
+        import importlib.util
+
+        ver_py = f"{sys.version_info.major}.{sys.version_info.minor}"
+        out.append(("Ambienti Python (venv)", importlib.util.find_spec("ensurepip") is not None,
+                    f"Installa il modulo venv:  sudo apt install python{ver_py}-venv   (Fedora e Arch lo hanno già)"))
         out.append(("PortAudio (microfono)", bool(ctypes.util.find_library("portaudio")),
                     "Installa PortAudio:  sudo apt install libportaudio2   (Fedora: portaudio, Arch: portaudio)"))
     return out
@@ -126,6 +131,8 @@ class Installer(tk.Tk):
         self._busy = False
         self.q: queue.Queue = queue.Queue()
         self.v_shortcut = tk.BooleanVar(value=True)
+        self.v_fix_audio = tk.BooleanVar(value=True)
+        self.audio = None  # stato dell'audio (solo Linux), calcolato nella pagina iniziale
         self._style()
 
         header = tk.Frame(self, bg=ACCENT)
@@ -208,6 +215,8 @@ class Installer(tk.Tk):
                 self.hint("   " + fix)
                 if desc.startswith("Node"):
                     ttk.Button(self.body, text="Scarica Node.js", command=lambda: webbrowser.open(NODE_URL)).pack(anchor="w", padx=18, pady=2)
+        if not IS_WIN:
+            self.audio_row()
         ttk.Checkbutton(self.body, text="Crea un collegamento sul desktop e nel menu" if IS_WIN else "Aggiungi al menu delle applicazioni",
                         variable=self.v_shortcut).pack(anchor="w", pady=(18, 0))
         if not IS_WIN:
@@ -216,6 +225,36 @@ class Installer(tk.Tk):
         self.b_next.state(["!disabled"] if ok_all else ["disabled"])
         if not ok_all:
             ttk.Button(self.body, text="Ricontrolla", command=self.page_welcome).pack(anchor="w", pady=(14, 0))
+
+    def audio_row(self):
+        try:
+            from audio_linux import diagnose
+
+            self.audio = diagnose()
+        except Exception as e:  # noqa: BLE001 (il controllo non deve mai bloccare l'installazione)
+            self.audio = None
+            print(f"controllo audio non riuscito: {e}")
+            return
+        row = ttk.Frame(self.body)
+        row.pack(anchor="w", fill="x", pady=2)
+        ok = self.audio.ok
+        ttk.Label(row, text="✔" if ok else "!", style="Ok.TLabel" if ok else "Bad.TLabel",
+                  font=("TkDefaultFont", 12, "bold")).pack(side="left")
+        ttk.Label(row, text=f"Audio: {self.audio.message}").pack(side="left", padx=6)
+        if self.audio.conflict:
+            self.hint("   Succede spesso dopo un aggiornamento del sistema (es. Debian 12 → 13). Posso sistemarlo io: "
+                      "installo pipewire-pulse (ti chiedo la password) e spengo PulseAudio. Se non inserisci la "
+                      "password tengo PulseAudio e spengo WirePlumber.")
+            ttk.Checkbutton(self.body, text="Sistema l'audio durante l'installazione",
+                            variable=self.v_fix_audio).pack(anchor="w", padx=18, pady=2)
+
+    def fix_audio(self):
+        from audio_linux import fix
+
+        status = fix(self.log)
+        self.log(status.message)
+        if not status.ok:
+            self.log("ATTENZIONE: l'audio non è ancora a posto. Prova a uscire dalla sessione e rientrare.")
 
     def install(self):
         self.clear()
@@ -284,6 +323,8 @@ class Installer(tk.Tk):
         ]
         if self.v_shortcut.get():
             steps.append(("Creo il collegamento", create_shortcuts))
+        if self.audio and self.audio.conflict and self.v_fix_audio.get():
+            steps.append(("Sistemo l'audio (microfono)", self.fix_audio))
         title = ""
         try:
             for i, (title, fn) in enumerate(steps):

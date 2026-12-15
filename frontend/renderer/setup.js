@@ -52,7 +52,9 @@ const enter = {
     const avatar = av === 'custom' ? customModel.split(/[\\/]/).pop() : `${av === 'male' ? 'Maschio' : 'Femmina'} (${info.avatars[av].model})`;
     const key = $('key').value.trim();
     const keyText = key ? '…' + key.slice(-4) : info.has_key ? `quella salvata (${info.key_hint})` : 'nessuna (accesso con ant auth login)';
-    const rows = [['Nome', name], ['Avatar', avatar], ['Voce', VOICE_LABEL[voice()]], ['API key', keyText], ['Dati', info.dataDir]];
+    const rows = [['Nome', name], ['Avatar', avatar], ['Voce', VOICE_LABEL[voice()]], ['API key', keyText]];
+    rows.push(['Home Assistant', $('ha-enabled').checked ? $('ha-url').value.trim() || '(indirizzo mancante)' : 'no']);
+    rows.push(['Dati', info.dataDir]);
     $('summary').replaceChildren(...rows.flatMap(([k, v]) => {
       const dt = document.createElement('dt');
       const dd = document.createElement('dd');
@@ -61,6 +63,7 @@ const enter = {
       return [dt, dd];
     }));
     $('btn-next').textContent = info.mode === 'first-run' ? 'Installa' : 'Salva';
+    refreshHa();
   },
   progress() {
     runSetup();
@@ -96,6 +99,23 @@ const validate = {
     }
     if (radio('avatar') === 'custom' && !customModel) {
       alert('Scegli il file .vrm del tuo modello.');
+      return false;
+    }
+    return true;
+  },
+  options() {
+    if (!$('ha-enabled').checked) return true;
+    const url = normalizeHaUrl($('ha-url').value);
+    $('ha-url').value = url;
+    $('ha-token').value = $('ha-token').value.trim();
+    if (!/^https?:\/\/[^\s/]+/.test(url)) {
+      alert("Scrivi l'indirizzo di Home Assistant, ad esempio http://homeassistant.local:8123");
+      $('ha-url').focus();
+      return false;
+    }
+    if (!$('ha-token').value && !info.has_ha_token) {
+      alert('Incolla il token di accesso di Home Assistant (o togli la spunta).');
+      $('ha-token').focus();
       return false;
     }
     return true;
@@ -171,6 +191,41 @@ $('btn-pick').addEventListener('click', async () => {
   }
 });
 
+// ------------------------------------------------------------------ Home Assistant
+
+function normalizeHaUrl(value) {
+  let url = value.trim().replace(/\/+$/, '');
+  if (url && !/^[a-z]+:\/\//i.test(url)) url = 'http://' + url;
+  return url.replace(/\/api$/, '');
+}
+
+function refreshHa() {
+  $('ha-fields').classList.toggle('hidden', !$('ha-enabled').checked);
+}
+
+$('ha-enabled').addEventListener('change', () => {
+  refreshHa();
+  if ($('ha-enabled').checked && !$('ha-url').value) $('ha-url').focus();
+});
+$('ha-token-show').addEventListener('change', () => { $('ha-token').type = $('ha-token-show').checked ? 'text' : 'password'; });
+$('btn-ha-verify').addEventListener('click', async () => {
+  const url = normalizeHaUrl($('ha-url').value);
+  const token = $('ha-token').value.trim();
+  if (!url) return setStatus($('ha-status'), "Scrivi prima l'indirizzo.", false);
+  if (!token && !info.has_ha_token) return setStatus($('ha-status'), 'Incolla prima il token.', false);
+  $('ha-url').value = url;
+  setStatus($('ha-status'), 'Verifico…');
+  $('btn-ha-verify').disabled = true;
+  try {
+    const r = await window.setup.verifyHa({ url, token }); // token vuoto = quello salvato
+    setStatus($('ha-status'), r.message, r.ok);
+  } catch (e) {
+    setStatus($('ha-status'), `Verifica non riuscita: ${e.message}`, false);
+  } finally {
+    $('btn-ha-verify').disabled = false;
+  }
+});
+
 // ------------------------------------------------------------------ esecuzione
 
 function log(text) {
@@ -212,6 +267,9 @@ async function runSetup() {
   };
   if (key) opts.key = key;
   else if (!info.has_key) opts.key = '';
+  opts.homeAssistant = { enabled: $('ha-enabled').checked, url: normalizeHaUrl($('ha-url').value) };
+  const haToken = $('ha-token').value.trim();
+  if (haToken) opts.homeAssistant.token = haToken;
   let ok = false;
   try {
     ok = (await window.setup.run(opts)).ok;
@@ -225,6 +283,11 @@ async function runSetup() {
     setStatus($('done-key'), `API key: ${k.message || ''}`, k.ok);
     const notes = [...(lastResult.notes || [])];
     if (k.ok === false) notes.push("Puoi correggere la chiave dopo: tasto destro sull'avatar → Impostazioni…");
+    const ha = lastResult.home_assistant;
+    if (ha) {
+      notes.unshift(`Home Assistant: ${ha.message}`);
+      if (!ha.ok) notes.push("Puoi correggere indirizzo e token di Home Assistant dalle Impostazioni.");
+    }
     $('done-notes').replaceChildren(...notes.map((n) => Object.assign(document.createElement('li'), { textContent: n })));
     index += 1;
     show();
@@ -256,6 +319,14 @@ async function runSetup() {
   setRadio('voice', info.gender);
   if (info.avatar === 'custom') customModel = info.model;
   $('autostart').checked = info.autostart;
+  $('ha-enabled').checked = !!info.ha_enabled;
+  $('ha-url').value = info.ha_url || '';
+  if (info.has_ha_token) {
+    $('ha-saved').textContent = `C'è già un token salvato (${info.ha_token_hint}): lascia vuoto per tenerlo.`;
+    $('ha-saved').classList.remove('hidden');
+    $('ha-token').placeholder = `token salvato ${info.ha_token_hint}`;
+  }
+  refreshHa();
   if (info.has_key) {
     $('key-saved').textContent = `C'è già una chiave salvata (${info.key_hint}): lascia vuoto per tenerla.`;
     $('key-saved').classList.remove('hidden');
