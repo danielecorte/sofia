@@ -1,5 +1,9 @@
 """Cartella di lavoro: l'utente trascina una cartella sulla finestra e Sofia ci lavora dentro.
 
+Se trascina un singolo file, la cartella di lavoro diventa quella che lo contiene ma Sofia
+può toccare solo quel file e i file nuovi che crea lei (es. la versione PDF accanto):
+gli altri file della cartella restano invisibili e intoccabili.
+
 Sicurezza:
 - ogni percorso è relativo alla cartella e viene risolto e controllato: niente uscite con "..",
   percorsi assoluti o collegamenti simbolici che puntano fuori;
@@ -35,9 +39,16 @@ class WorkspaceError(Exception):
 class Workspace:
     def __init__(self):
         self.root: Path | None = None
+        self.file: Path | None = None  # modalità "singolo file"
+        self.created: set[Path] = set()  # in modalità file: quello che ha creato lei
         try:
-            saved = json.loads(STATE_FILE.read_text(encoding="utf-8")).get("path")
-            if saved and Path(saved).is_dir():
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            saved, saved_file = state.get("path"), state.get("file")
+            if saved_file and Path(saved_file).is_file():
+                self.file = Path(saved_file).resolve()
+                self.root = self.file.parent
+                self.created = {Path(c) for c in state.get("created", []) if Path(c).exists()}
+            elif saved and Path(saved).is_dir():
                 self.root = Path(saved).resolve()
         except (OSError, ValueError):
             pass
@@ -45,16 +56,32 @@ class Workspace:
     # ------------------------------------------------------------ cartella attiva
 
     def set(self, path: str) -> Path:
+        """Cartella o singolo file trascinato. Restituisce la cartella o il file attivo."""
         p = Path(path).expanduser().resolve()
+        if p.is_file():
+            self.root, self.file, self.created = p.parent, p, set()
+            self._save()
+            return p
         if not p.is_dir():
-            raise WorkspaceError(f"{path} non è una cartella")
+            raise WorkspaceError(f"{path} non è né un file né una cartella")
         if p == Path(p.anchor) or p == Path.home().resolve():
             raise WorkspaceError("per sicurezza non posso lavorare sull'intero disco o sull'intera cartella home")
-        self.root = p
-        STATE_FILE.write_text(json.dumps({"path": str(p)}), encoding="utf-8")
+        self.root, self.file, self.created = p, None, set()
+        self._save()
         return p
 
+    def _save(self):
+        state = {"path": str(self.root)}
+        if self.file:
+            state["file"] = str(self.file)
+            state["created"] = sorted(str(c) for c in self.created)
+        STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
+
     def describe(self) -> str:
+        if self.file:
+            return (f"solo il file {self.file.name} (percorso relativo '{self.file.name}', nella cartella {self.root}). "
+                    "L'utente ti ha dato questo file su cui lavorare: puoi leggerlo e modificarlo, e creare file nuovi "
+                    "accanto (es. una versione PDF), ma gli altri file della cartella non sono accessibili")
         return str(self.root) if self.root else "nessuna (l'utente deve trascinarne una sulla finestra)"
 
     def _root(self) -> Path:
@@ -71,7 +98,18 @@ class Workspace:
         p = (root / rel).resolve()
         if p != root and root not in p.parents:
             raise WorkspaceError(f"'{rel}' è fuori dalla cartella di lavoro: non posso toccarlo")
+        if self.file and not self._allowed(p):
+            raise WorkspaceError(
+                f"'{rel}' non è accessibile: l'utente mi ha dato solo il file {self.file.name} "
+                "(posso però creare file nuovi accanto)"
+            )
         return p  # leggere i backup è permesso; scriverci no (controllato in _writable)
+
+    def _allowed(self, p: Path) -> bool:
+        """Modalità file: il file dato, la cartella (per elencare), ciò che ha creato lei e i percorsi nuovi."""
+        if p in (self.file, self.root) or not p.exists():
+            return True
+        return any(p == c or c in p.parents for c in self.created)
 
     def _writable(self, rel: str) -> Path:
         p = self.resolve(rel)
@@ -79,6 +117,9 @@ class Workspace:
             raise WorkspaceError("la cartella dei backup non si modifica")
         if p == self._root():
             raise WorkspaceError("serve il nome di un file")
+        if self.file and not p.exists() and p not in self.created:
+            self.created.add(p)  # da qui in poi è "suo": può riscriverlo
+            self._save()
         return p
 
     def _rel(self, p: Path) -> str:
@@ -108,6 +149,8 @@ class Workspace:
             rel_parts = p.relative_to(base).parts
             if any(part in SKIP_DIRS for part in rel_parts):
                 continue
+            if self.file and not (p == self.file or any(p == c or c in p.parents for c in self.created)):
+                continue  # modalità file: gli altri file della cartella non si vedono
             if p.is_dir():
                 lines.append(f"{self._rel(p)}/")
             else:
@@ -115,7 +158,10 @@ class Workspace:
             if len(lines) >= 400:
                 lines.append("... (elenco troncato)")
                 break
-        return f"Cartella di lavoro: {self._root()}\n" + ("\n".join(lines) or "(vuota)")
+        head = f"Cartella di lavoro: {self._root()}"
+        if self.file:
+            head += f" (modalità singolo file: {self.file.name} e i file che hai creato tu)"
+        return head + "\n" + ("\n".join(lines) or "(vuota)")
 
     def read_file(self, path: str, start_line: int = 1, max_lines: int = 2000) -> str:
         p = self.resolve(path)
@@ -201,9 +247,10 @@ class Workspace:
     def create_presentation(self, path: str, title: str, slides: list[dict], subtitle: str = "",
                             theme: str = "chiaro", also_pdf: bool = False,
                             render_pdf: Callable[[str], bytes] | None = None) -> str:
-        p = self._writable(path)
+        p = self.resolve(path)
         if p.suffix.lower() != ".pptx":
             p = p.with_suffix(".pptx")
+        p = self._writable(self._rel(p))
         colors = THEMES.get(theme, THEMES["chiaro"])
         saved = self._backup(p)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -212,7 +259,7 @@ class Workspace:
         if also_pdf:
             if render_pdf is None:
                 raise WorkspaceError("per il PDF serve la finestra dell'avatar aperta")
-            pdf = p.with_suffix(".pdf")
+            pdf = self._writable(self._rel(p.with_suffix(".pdf")))
             self._backup(pdf)
             pdf.write_bytes(render_pdf(_slides_html(title, subtitle, slides, colors, self._root())))
             made.append(self._rel(pdf))

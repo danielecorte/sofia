@@ -123,7 +123,7 @@ accanto al modello e si annullano con *Ripristina tutto*.
 
 ## Uso
 
-Dal menu delle applicazioni (o, dai sorgenti, `./avvia.sh` / `avvia.bat`).
+Dal menu delle applicazioni: *sofIA* è l'app installata, *sofIA (sorgenti)* quella dai sorgenti (o `./avvia.sh` / `avvia.bat`).
 
 - **Chiamala per nome** all'inizio o alla fine della frase: *"Sofia, che ore sono?"* oppure
   *"Sofia!"* e poi la richiesta. Dopo una risposta resta in ascolto qualche secondo per i seguiti.
@@ -150,6 +150,10 @@ sotto l'avatar e viene ricordato al riavvio). Dentro quella cartella può:
 
 Esempi: *"Sofia, scrivi uno script Python che rinomina le foto per data"*, *"fammi un PDF con il
 riassunto di appunti.txt"*, *"crea una presentazione di cinque slide sul progetto, anche in PDF"*.
+
+Puoi anche trascinare **un singolo file** (l'etichetta diventa 📄 nome): Sofia lavora su quello
+(*"correggi gli errori"*, *"fanne un PDF"*) e può creare file nuovi accanto, ma non vede né tocca gli
+altri file della cartella.
 
 Sicurezza:
 - lavora **solo** dentro la cartella trascinata: percorsi che escono (anche con `..` o collegamenti

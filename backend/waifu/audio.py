@@ -68,6 +68,10 @@ class Microphone:
         self._q: queue.Queue[bytes] = queue.Queue(maxsize=500)
         self.enabled = True
         self.last_frame = time.monotonic()  # ultimo blocco arrivato dalla scheda audio (anche se in pausa)
+        # Saturazione: campioni al massimo sul totale, a finestre di 5 secondi.
+        self._clip = [0, 0]
+        self._clip_start = time.monotonic()
+        self.clip_ratio = 0.0  # ultima finestra completa
         self._stream = sd.RawInputStream(
             samplerate=SAMPLE_RATE,
             blocksize=FRAME_SAMPLES,
@@ -78,7 +82,15 @@ class Microphone:
         )
 
     def _callback(self, indata, frames, time_info, status):  # thread audio
-        self.last_frame = time.monotonic()
+        now = time.monotonic()
+        self.last_frame = now
+        a = np.frombuffer(indata, dtype=np.int16)
+        self._clip[0] += int(np.count_nonzero((a >= 32000) | (a <= -32000)))
+        self._clip[1] += a.size
+        if now - self._clip_start >= 5:
+            self.clip_ratio = self._clip[0] / max(1, self._clip[1])
+            self._clip = [0, 0]
+            self._clip_start = now
         if not self.enabled:
             return
         try:
@@ -119,6 +131,13 @@ NO_AUDIO_MESSAGE = (
        "del sistema: rilancia l'installer di sofIA (lo sistema lui) oppure installa pipewire-pulse."
        if sys.platform.startswith("linux") else
        "Controlla che sia collegato e che le app possano usarlo (Impostazioni → Privacy → Microfono).")
+)
+
+
+TOO_LOUD_MESSAGE = (
+    "Il microfono è troppo alto: la voce arriva distorta e ti capisco male. Abbassane il volume "
+    + ("nel mixer audio (di solito tra il 30 e il 50% va bene)." if sys.platform.startswith("linux") else
+       "in Impostazioni → Sistema → Audio → Input (di solito tra il 30 e il 60% va bene).")
 )
 
 

@@ -271,9 +271,22 @@ function createTray() {
 
 // ---------------------------------------------------------------- avvio automatico
 
+// L'app installata e quella dai sorgenti hanno file diversi, così non si sovrascrivono a vicenda.
 function linuxAutostartFile() {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(base, 'autostart', 'sofia.desktop');
+  return path.join(base, 'autostart', PACKAGED ? 'sofia.desktop' : 'sofia-sorgenti.desktop');
+}
+
+// Versioni precedenti: anche dai sorgenti l'avvio automatico si chiamava sofia.desktop. Se punta ad avvia.sh
+// lo rinomina, così l'app installata può usare quel nome.
+function migrateAutostart() {
+  if (!IS_LINUX || PACKAGED) return;
+  const old = path.join(path.dirname(linuxAutostartFile()), 'sofia.desktop');
+  try {
+    if (fs.readFileSync(old, 'utf8').includes('avvia.sh') && !fs.existsSync(linuxAutostartFile())) {
+      fs.renameSync(old, linuxAutostartFile());
+    }
+  } catch {}
 }
 
 function launcherCommand() {
@@ -672,6 +685,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.whenReady().then(() => {
+    migrateAutostart();
     if (!isConfigured()) {
       openSetup(true); // primo avvio: chiave, avatar, voce, nome, avvio automatico
       return;

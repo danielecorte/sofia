@@ -91,19 +91,49 @@ def _win_shortcut(lnk: Path) -> None:
                    env=env, check=True, creationflags=NO_WINDOW, capture_output=True)
 
 
+# Nome diverso da quello dei pacchetti (sofia.desktop, "sofIA.lnk"): un collegamento dai sorgenti con lo
+# stesso nome nasconderebbe quello dell'app installata.
+SHORTCUT_NAME = f"{APP} (sorgenti)"
+
+
+def _points_to_sources(desktop: Path) -> bool:
+    try:
+        return "avvia.sh" in desktop.read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def _win_remove_old(lnk: Path) -> None:
+    """Toglie un vecchio "sofIA.lnk" solo se apre l'Electron dei sorgenti (non quello del setup)."""
+    if not lnk.exists():
+        return
+    ps = "(New-Object -ComObject WScript.Shell).CreateShortcut($env:W_LNK).TargetPath"
+    try:
+        target = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                                env={**os.environ, "W_LNK": str(lnk)}, capture_output=True, text=True,
+                                creationflags=NO_WINDOW, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return
+    if target and Path(target).resolve() == electron_exe().resolve():
+        lnk.unlink(missing_ok=True)
+
+
 def create_shortcuts() -> None:
     if IS_WIN:
-        start = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs" / f"{APP}.lnk"
-        for p in (start, _win_desktop() / f"{APP}.lnk"):
-            _win_shortcut(p)
+        start_dir = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
+        for folder in (start_dir, _win_desktop()):
+            _win_remove_old(folder / f"{APP}.lnk")
+            _win_shortcut(folder / f"{SHORTCUT_NAME}.lnk")
         return
     apps = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
     apps.mkdir(parents=True, exist_ok=True)
     (apps / "waifu.desktop").unlink(missing_ok=True)  # nome precedente
+    if _points_to_sources(apps / "sofia.desktop"):  # vecchio collegamento dai sorgenti
+        (apps / "sofia.desktop").unlink()
     launcher = '"' + str(ROOT / "avvia.sh").replace("\\", "\\\\").replace('"', '\\"') + '"'
-    f = apps / "sofia.desktop"
+    f = apps / "sofia-sorgenti.desktop"
     f.write_text("\n".join([
-        "[Desktop Entry]", "Type=Application", f"Name={APP}", "Comment=Assistente vocale con avatar 3D",
+        "[Desktop Entry]", "Type=Application", f"Name={SHORTCUT_NAME}", "Comment=Assistente vocale con avatar 3D",
         f"Exec={launcher}", f"Icon={FRONTEND / 'assets' / 'icon-512.png'}", "Terminal=false",
         "Categories=Utility;", "StartupWMClass=sofIA", "",
     ]), encoding="utf-8")

@@ -487,7 +487,7 @@ function connect() {
         showBubble('', `⚠️ ${msg.message}`, true);
         break;
       case 'workspace':
-        $('folder').textContent = msg.name ? `📁 ${msg.name}` : '';
+        $('folder').textContent = msg.name ? `${msg.is_file ? '📄' : '📁'} ${msg.name}` : '';
         $('folder').title = msg.path || '';
         break;
       case 'render_pdf':
@@ -610,7 +610,10 @@ window.addEventListener('drop', async (e) => {
   }
   const file = files.find((f) => f.name.toLowerCase().endsWith('.vrm'));
   if (!file) {
-    if (files.length) showBubble('', 'Trascinami una <b>cartella</b> per farmi lavorare lì dentro, oppure un modello <b>.vrm</b>.');
+    // Un singolo file qualsiasi: Sofia lavora su quello.
+    const p = files.length ? window.waifu.pathForFile(files[0]) : '';
+    if (files.length > 1) showBubble('', 'Trascinami <b>un file alla volta</b>, oppure la cartella che li contiene.');
+    else if (p) send({ type: 'workspace', path: p });
     return;
   }
   const data = await file.arrayBuffer();

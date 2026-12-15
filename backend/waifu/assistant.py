@@ -12,7 +12,7 @@ from typing import Callable
 
 import anthropic
 
-from .audio import NO_AUDIO_MESSAGE, Microphone, UtteranceRecorder
+from .audio import NO_AUDIO_MESSAGE, TOO_LOUD_MESSAGE, Microphone, UtteranceRecorder
 from .llm import Brain
 from .stt import Transcriber
 from .tools import ToolBox
@@ -239,18 +239,23 @@ class Assistant:
     # -------------------------------------------------------------- cartella di lavoro
 
     def _send_workspace(self):
-        root = self.toolbox.workspace.root
-        self.send({"type": "workspace", "path": str(root) if root else "", "name": root.name if root else ""})
+        ws = self.toolbox.workspace
+        target = ws.file or ws.root
+        self.send({"type": "workspace", "path": str(target) if target else "",
+                   "name": target.name if target else "", "is_file": ws.file is not None})
 
     def _set_workspace(self, path: str):
         try:
             root = self.toolbox.workspace.set(path)
         except Exception as e:  # noqa: BLE001
-            self.send({"type": "error", "message": f"Cartella non valida: {e}"})
+            self.send({"type": "error", "message": f"Non posso lavorarci: {e}"})
             return
         print(f"[cartella] {root}")
         self._send_workspace()
-        self.announcements.append(f"Ok, ora lavoro nella cartella {root.name}.")
+        if root.is_file():
+            self.announcements.append(f"Ok, ho preso il file {root.name}. Cosa ci devo fare?")
+        else:
+            self.announcements.append(f"Ok, ora lavoro nella cartella {root.name}.")
 
     def render_pdf(self, html: str) -> bytes:
         """Chiede alla finestra (Chromium di Electron) di trasformare l'HTML in PDF."""
@@ -346,10 +351,16 @@ class Assistant:
         elif not silent and self._mic_warned:
             print("[audio] il microfono funziona di nuovo")
         self._mic_warned = silent
+        # Saturazione: più del 2% dei campioni al massimo in 5 secondi. Avvisa al massimo ogni 10 minuti.
+        if self.mic.enabled and self.mic.clip_ratio > 0.02 and time.monotonic() - self._loud_warned > 600:
+            print(f"[audio] microfono saturo: {self.mic.clip_ratio:.0%} dei campioni al massimo")
+            self.send({"type": "error", "message": TOO_LOUD_MESSAGE})
+            self._loud_warned = time.monotonic()
 
     def run(self):
         self.mic.start()
         self._mic_warned = False
+        self._loud_warned = -1e9
         self.set_state("idle")
         while True:
             try:

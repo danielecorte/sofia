@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('waifu', {
   getConfig: () => ipcRenderer.invoke('get-config'),
   readModel: (file) => ipcRenderer.invoke('read-model', file),
   importModel: (name, data) => ipcRenderer.invoke('import-model', name, data),
-  // Cartella trascinata: percorso reale del file/cartella e controllo che sia una cartella.
+  // File o cartella trascinati: percorso reale e controllo che sia una cartella.
   pathForFile: (file) => webUtils.getPathForFile(file),
   isDirectory: (p) => ipcRenderer.invoke('is-dir', p),
   htmlToPdf: (html) => ipcRenderer.invoke('html-to-pdf', html),

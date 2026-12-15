@@ -1,5 +1,5 @@
 {
-  "name": "waifu-frontend",
+  "name": "sofia",
   "version": "0.1.0",
   "description": "Assistente vocale con avatar 3D sempre in primo piano",
   "main": "main.js",
@@ -70,6 +70,12 @@
       "synopsis": "Assistente vocale con avatar 3D",
       "maintainer": "danielecorte <danielecorte@users.noreply.github.com>",
       "syncDesktopName": true
+    },
+    "deb": {
+      "fpm": [
+        "--replaces=waifu-frontend",
+        "--conflicts=waifu-frontend"
+      ]
     },
     "win": {
       "target": [
