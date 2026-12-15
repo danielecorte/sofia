@@ -1,7 +1,7 @@
 // Ponte sicuro tra renderer e processo principale.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-contextBridge.exposeInMainWorld('waifu', {
+contextBridge.exposeInMainWorld('sofia', {
   getConfig: () => ipcRenderer.invoke('get-config'),
   readModel: (file) => ipcRenderer.invoke('read-model', file),
   importModel: (name, data) => ipcRenderer.invoke('import-model', name, data),

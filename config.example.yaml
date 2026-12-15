@@ -1,5 +1,5 @@
 # Configurazione di sofIA. Copia questo file in config.yaml e modificalo.
-# I campi che ometti prendono i valori predefiniti di backend/waifu/config.py.
+# I campi che ometti prendono i valori predefiniti di backend/sofia/config.py.
 
 assistant:
   name: "Sofia"                # nome dell'assistente (usato anche come wake word)
@@ -52,7 +52,10 @@ llm:
   model: "claude-opus-5-5"
   effort: "low"                # low = risposte rapide (ideale per la voce); medium/high = più ragionamento
   max_tokens: 32000
-  web_search: true             # ricerche web lato Anthropic (meteo, notizie, ecc.)
+  web_search: true             # ricerche web (meteo, notizie, ecc.): con Claude dai server di Anthropic,
+                               # con OpenAI e modelli locali dal tuo PC con il motore qui sotto
+  web_search_engine: "duckduckgo"  # "duckduckgo" (senza chiave) o "searxng" (la tua istanza, formato JSON attivo)
+  searxng_url: ""              # es. "http://localhost:8888"
   # OpenAI (chiave OPENAI_API_KEY nel file .env)
   openai_model: ""             # sceglilo nelle Impostazioni: l'elenco arriva da OpenAI
   # Modello locale: qualunque server compatibile con l'API di OpenAI, senza chiave
@@ -86,7 +89,7 @@ email:
   imap_host: "imap.gmail.com"
   imap_port: 993
   username: "tuo.indirizzo@gmail.com"
-  password_env: "WAIFU_EMAIL_PASSWORD"   # la password (per Gmail: "password per le app") sta in questa variabile d'ambiente
+  password_env: "SOFIA_EMAIL_PASSWORD"   # la password (per Gmail: "password per le app") sta in questa variabile d'ambiente
   mailbox: "INBOX"
 
 home_assistant:

@@ -8,7 +8,9 @@ const { spawn } = require('child_process');
 const { initUpdates, checkForUpdates } = require('./updates');
 
 const ROOT = path.resolve(__dirname, '..');
-const WS_URL = process.env.WAIFU_WS_URL || 'ws://127.0.0.1:8765';
+// Variabili per lo sviluppo: SOFIA_*, oppure il nome storico WAIFU_*.
+const devEnv = (name) => process.env[`SOFIA_${name}`] ?? process.env[`WAIFU_${name}`];
+const WS_URL = devEnv('WS_URL') || 'ws://127.0.0.1:8765';
 const IS_LINUX = process.platform === 'linux';
 const IS_WIN = process.platform === 'win32';
 // App installata (setup .exe, AppImage, .deb): backend congelato nelle risorse e dati dell'utente
@@ -23,7 +25,7 @@ const MIN_HEIGHT = 220;
 // Su Linux le finestre trasparenti richiedono le "transparent visuals" (X11 + compositor).
 if (IS_LINUX) {
   app.commandLine.appendSwitch('enable-transparent-visuals');
-  if (process.env.WAIFU_DISABLE_GPU === '1') app.disableHardwareAcceleration();
+  if (devEnv('DISABLE_GPU') === '1') app.disableHardwareAcceleration();
 }
 
 let win = null;
@@ -62,7 +64,7 @@ function pythonPath() {
   return IS_WIN ? path.join(venv, 'Scripts', 'python.exe') : path.join(venv, 'bin', 'python');
 }
 
-// Comando del backend: eseguibile congelato (app installata) o `python -m waifu` (sorgenti).
+// Comando del backend: eseguibile congelato (app installata) o `python -m sofia` (sorgenti).
 function backendCommand(args = []) {
   const env = { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' };
   if (PACKAGED) {
@@ -71,11 +73,11 @@ function backendCommand(args = []) {
     return { cmd: exe, args, cwd: path.dirname(exe), env };
   }
   if (SEPARATE_DATA) env.SOFIA_DATA_DIR = DATA_DIR;
-  return { cmd: pythonPath(), args: ['-m', 'waifu', ...args], cwd: path.join(ROOT, 'backend'), env };
+  return { cmd: pythonPath(), args: ['-m', 'sofia', ...args], cwd: path.join(ROOT, 'backend'), env };
 }
 
 function startBackend() {
-  if (process.env.WAIFU_NO_BACKEND === '1' || quitting || backend) return; // backend avviato a mano
+  if (devEnv('NO_BACKEND') === '1' || quitting || backend) return; // backend avviato a mano
   const { cmd, args, cwd, env } = backendCommand();
   if (!fs.existsSync(cmd)) {
     console.error(`Backend non trovato in ${cmd}: esegui prima l'installazione.`);
@@ -169,7 +171,7 @@ function createWindow() {
   keepOnTop();
   win.setVisibleOnAllWorkspaces(true);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (process.env.WAIFU_DEBUG === '1') {
+  if (devEnv('DEBUG') === '1') {
     win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}] ${e.message} (${e.sourceId}:${e.lineNumber})`));
   }
 

@@ -349,7 +349,7 @@ class Installer(tk.Tk):
             ("Installo le librerie del backend (qualche minuto)",
              lambda: self.run([str(venv_python()), "-m", "pip", "install", "-r", str(BACKEND / "requirements.txt")])),
             ("Installo l'avatar (Electron)", lambda: self.run([npm, "install"], cwd=FRONTEND)),
-            ("Controllo l'installazione", lambda: self.run([str(venv_python()), "-m", "waifu", "selftest"], cwd=BACKEND)),
+            ("Controllo l'installazione", lambda: self.run([str(venv_python()), "-m", "sofia", "selftest"], cwd=BACKEND)),
         ]
         if self.v_shortcut.get():
             steps.append(("Creo il collegamento", create_shortcuts))

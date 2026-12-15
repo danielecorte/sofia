@@ -9,7 +9,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas = [("../config.example.yaml", ".")]
 binaries = []
-hiddenimports = collect_submodules("waifu")
+hiddenimports = collect_submodules("sofia")
 
 # Pacchetti con librerie native o file di dati (modelli VAD, dati di espeak, modelli di documenti).
 for pkg in (

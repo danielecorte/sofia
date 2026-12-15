@@ -5,7 +5,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { animateExtras, applyLook, headTop, normalizeLook } from './look.js';
 
 const $ = (id) => document.getElementById(id);
-const cfg = await window.waifu.getConfig();
+const cfg = await window.sofia.getConfig();
 let look = normalizeLook(cfg.look); // aspetto personalizzato con l'editor
 
 // ------------------------------------------------------------------ scena
@@ -93,7 +93,7 @@ async function loadDefaultModel() {
     return;
   }
   try {
-    await loadVRM(await window.waifu.readModel(cfg.model));
+    await loadVRM(await window.sofia.readModel(cfg.model));
   } catch (e) {
     console.error(e);
     showBubble('', `Non riesco a caricare il modello: ${e.message}`, true);
@@ -110,7 +110,7 @@ let blinkPhase = -1;
 let cursor = null;
 let thinkMouth = 0;
 
-window.waifu.onCursor((p) => (cursor = p));
+window.sofia.onCursor((p) => (cursor = p));
 
 // Nelle ossa "normalizzate" dei modelli VRM 0.x gli assi X e Z sono invertiti rispetto ai
 // VRM 1.0 (il modello guarda verso -Z): le rotazioni su X e Z vanno capovolte.
@@ -491,7 +491,7 @@ function connect() {
         $('folder').title = msg.path || '';
         break;
       case 'render_pdf':
-        window.waifu.htmlToPdf(msg.html)
+        window.sofia.htmlToPdf(msg.html)
           .then((pdf) => send({ type: 'pdf_result', id: msg.id, ok: true, pdf: bytesToBase64(pdf) }))
           .catch((err) => send({ type: 'pdf_result', id: msg.id, ok: false, error: String(err.message || err) }));
         break;
@@ -516,7 +516,7 @@ window.addEventListener('mousemove', (e) => {
   const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
-  window.waifu.moveBy(dx, dy);
+  window.sofia.moveBy(dx, dy);
   drag.x = e.screenX;
   drag.y = e.screenY;
 });
@@ -542,7 +542,7 @@ window.addEventListener('mousemove', (e) => {
   const dx = (e.screenX - sizing.x) * (window.innerHeight / window.innerWidth);
   const dh = Math.abs(dx) > Math.abs(dy) ? dx : dy;
   if (Math.abs(dh) < 2) return;
-  window.waifu.resizeBy(Math.round(dh));
+  window.sofia.resizeBy(Math.round(dh));
   sizing = { y: e.screenY, x: e.screenX };
 });
 window.addEventListener('mouseup', () => {
@@ -552,7 +552,7 @@ window.addEventListener('mouseup', () => {
 window.addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
   e.preventDefault();
-  window.waifu.resizeScale(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+  window.sofia.resizeScale(e.deltaY < 0 ? 1.08 : 1 / 1.08);
 }, { passive: false });
 document.addEventListener('mouseenter', () => document.body.classList.add('hover'));
 document.addEventListener('mouseleave', () => document.body.classList.remove('hover'));
@@ -569,10 +569,10 @@ function onAvatarClick() {
   }, 250);
 }
 canvas.addEventListener('dblclick', () => { clearTimeout(clickTimer); openTextInput(); });
-canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); window.waifu.contextMenu(); });
+canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); window.sofia.contextMenu(); });
 
 function openTextInput() {
-  window.waifu.focusInput();
+  window.sofia.focusInput();
   $('text-form').classList.remove('hidden');
   $('text-input').focus();
 }
@@ -587,7 +587,7 @@ $('text-input').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('text-form').classList.add('hidden');
 });
 
-window.waifu.onTray((action) => {
+window.sofia.onTray((action) => {
   if (action === 'wake') send({ type: 'wake' });
   else if (action === 'text') openTextInput();
   else if (action === 'stop') { stopAudio(); send({ type: 'stop' }); }
@@ -602,8 +602,8 @@ window.addEventListener('drop', async (e) => {
   const files = [...e.dataTransfer.files];
   // Una cartella trascinata diventa la cartella di lavoro di Sofia.
   for (const f of files) {
-    const p = window.waifu.pathForFile(f);
-    if (p && (await window.waifu.isDirectory(p))) {
+    const p = window.sofia.pathForFile(f);
+    if (p && (await window.sofia.isDirectory(p))) {
       send({ type: 'workspace', path: p });
       return;
     }
@@ -611,15 +611,15 @@ window.addEventListener('drop', async (e) => {
   const file = files.find((f) => f.name.toLowerCase().endsWith('.vrm'));
   if (!file) {
     // Un singolo file qualsiasi: Sofia lavora su quello.
-    const p = files.length ? window.waifu.pathForFile(files[0]) : '';
+    const p = files.length ? window.sofia.pathForFile(files[0]) : '';
     if (files.length > 1) showBubble('', 'Trascinami <b>un file alla volta</b>, oppure la cartella che li contiene.');
     else if (p) send({ type: 'workspace', path: p });
     return;
   }
   const data = await file.arrayBuffer();
   try {
-    await window.waifu.importModel(file.name, new Uint8Array(data));
-    Object.assign(cfg, await window.waifu.getConfig()); // il look del nuovo modello (se era già stato personalizzato)
+    await window.sofia.importModel(file.name, new Uint8Array(data));
+    Object.assign(cfg, await window.sofia.getConfig()); // il look del nuovo modello (se era già stato personalizzato)
     await loadVRM(data);
     showBubble('', 'Ti piace il mio nuovo aspetto?');
   } catch (err) {
@@ -644,7 +644,7 @@ if (cfg.platform !== 'linux') {
     }
     if (transparent !== ignoring) {
       ignoring = transparent;
-      window.waifu.ignoreMouse(transparent);
+      window.sofia.ignoreMouse(transparent);
     }
   });
 }

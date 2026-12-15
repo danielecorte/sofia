@@ -56,6 +56,8 @@ DEFAULTS: dict[str, Any] = {
         "effort": "low",
         "max_tokens": 32000,
         "web_search": True,
+        "web_search_engine": "duckduckgo",  # con OpenAI e modelli locali: duckduckgo | searxng
+        "searxng_url": "",
         "openai_model": "",
         "local_url": "http://localhost:11434/v1",
         "local_model": "",
@@ -77,7 +79,7 @@ DEFAULTS: dict[str, Any] = {
         "imap_host": "imap.gmail.com",
         "imap_port": 993,
         "username": "",
-        "password_env": "WAIFU_EMAIL_PASSWORD",
+        "password_env": "SOFIA_EMAIL_PASSWORD",
         "mailbox": "INBOX",
     },
     "home_assistant": {

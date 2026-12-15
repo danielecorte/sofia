@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from waifu import profile  # noqa: E402  (solo libreria standard)
+from sofia import profile  # noqa: E402  (solo libreria standard)
 
 
 def main():

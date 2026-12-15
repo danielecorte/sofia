@@ -126,7 +126,7 @@ class WhisperWakeWord:
         self.threshold = float(ww["threshold"])
         self.language = cfg["stt"]["language"]
         self.hotwords = " ".join(self.words)
-        self.debug = os.environ.get("WAIFU_DEBUG") == "1"
+        self.debug = "1" in (os.environ.get("SOFIA_DEBUG"), os.environ.get("WAIFU_DEBUG"))  # WAIFU_: nome storico
         self.segmenter = Segmenter(cfg["audio"]["vad_threshold"])
         if shared_model is not None:
             self.model = shared_model  # stesso modello della trascrizione: meno RAM

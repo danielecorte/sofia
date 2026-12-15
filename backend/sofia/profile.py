@@ -1,6 +1,6 @@
 """Profilo dell'assistente: nome, avatar, voce, chiave API (solo libreria standard).
 
-Usato dalla procedura guidata dell'app (tramite `python -m waifu setup`) e dall'installer
+Usato dalla procedura guidata dell'app (tramite `python -m sofia setup`) e dall'installer
 da sorgenti. Modifica config.yaml riga per riga, così i commenti restano.
 """
 from __future__ import annotations

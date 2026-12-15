@@ -1,11 +1,11 @@
 """Comandi per la procedura guidata (eseguiti da Electron o dall'installer da sorgenti).
 
-    python -m waifu profile       -> stampa le scelte attuali (JSON)
-    python -m waifu verify-key    <- chiave su stdin             -> {"ok": true|false|null, "message": ...}
-    python -m waifu verify-ha     <- {"url", "token"} su stdin  -> {"ok": true|false, "message": ...}
-    python -m waifu list-models   <- {"provider", "key", "url"}  -> {"ok", "message", "models": [...], "url"}
-    python -m waifu test-model    <- {"provider", "model", "key", "url"} -> {"ok": true|false|null, "message"}
-    python -m waifu setup         <- JSON su stdin               -> eventi JSON, uno per riga
+    python -m sofia profile       -> stampa le scelte attuali (JSON)
+    python -m sofia verify-key    <- chiave su stdin             -> {"ok": true|false|null, "message": ...}
+    python -m sofia verify-ha     <- {"url", "token"} su stdin  -> {"ok": true|false, "message": ...}
+    python -m sofia list-models   <- {"provider", "key", "url"}  -> {"ok", "message", "models": [...], "url"}
+    python -m sofia test-model    <- {"provider", "model", "key", "url"} -> {"ok": true|false|null, "message"}
+    python -m sofia setup         <- JSON su stdin               -> eventi JSON, uno per riga
 
 JSON di `setup`: {"name": "Sofia", "avatar": "female|male|custom", "model": "/percorso.vrm",
 "voice": "female|male", "key": "sk-ant-...",

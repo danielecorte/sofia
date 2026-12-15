@@ -25,14 +25,14 @@
         <li>scarico voce, riconoscimento vocale e modello 3D (circa 500 MB, una volta sola)</li>
       </ol>
       <p class="hint">Il riconoscimento vocale e la voce funzionano sul tuo PC: al servizio che scegli come cervello va solo
-        il testo delle conversazioni. Con un modello locale non esce niente dal computer.</p>
+        il testo delle conversazioni. Con un modello locale escono solo le ricerche sul web.</p>
     </section>
 
     <!-- 1: cervello -->
     <section data-page="brain" data-title="Il cervello" data-sub="Chi capisce le tue richieste e decide cosa rispondere">
       <div class="cards">
         <label class="card"><input type="radio" name="provider" value="claude"><span class="sym">✦</span>
-          <span><b>Claude</b><small>Anthropic · consigliato, con ricerca web</small></span></label>
+          <span><b>Claude</b><small>Anthropic · consigliato</small></span></label>
         <label class="card"><input type="radio" name="provider" value="openai"><span class="sym">◎</span>
           <span><b>OpenAI</b><small>API key di OpenAI</small></span></label>
         <label class="card"><input type="radio" name="provider" value="local"><span class="sym">⌂</span>
@@ -70,8 +70,8 @@
         <label class="field">Modello
           <select id="openai-model"></select>
         </label>
-        <p class="hint">La chiave si crea su platform.openai.com (<i>API keys</i>) e resta sul tuo PC. Con OpenAI la ricerca
-          sul web non c'è (per ora): tutto il resto funziona.</p>
+        <p class="hint">La chiave si crea su platform.openai.com (<i>API keys</i>) e resta sul tuo PC. Le ricerche sul web
+          partono dal tuo PC (DuckDuckGo).</p>
       </div>
 
       <div id="p-local" class="hidden">
@@ -92,7 +92,8 @@
           (lmstudio.ai, avvia il server nella scheda <i>Developer</i>). Cerca li trova da solo sulle porte standard.</p>
         <p class="hint">Scegli un modello che sa usare gli strumenti (es. Qwen, Llama 3.1 o successivi, Mistral), altrimenti
           non può agire sul PC: «Prova il modello» lo verifica. Senza una scheda video dedicata i modelli sono lenti; imposta
-          una lunghezza del contesto di almeno 16 000 token. Niente ricerca web.</p>
+          una lunghezza del contesto di almeno 16 000 token. Le ricerche sul web partono dal tuo PC (DuckDuckGo): è l'unica
+          cosa che esce dal computer.</p>
       </div>
     </section>
 

@@ -243,6 +243,8 @@ def _body_text(msg: email.message.Message) -> str:
 
 def read_emails(cfg: dict, count: int = 5, unread_only: bool = True) -> str:
     password = os.environ.get(cfg["password_env"], "")
+    if not password and cfg["password_env"] == "SOFIA_EMAIL_PASSWORD":
+        password = os.environ.get("WAIFU_EMAIL_PASSWORD", "")  # nome storico
     if not cfg["username"] or not password:
         return f"Email non configurata: imposta username nel config e la password nella variabile {cfg['password_env']}."
     count = max(1, min(int(count), 15))
@@ -366,6 +368,32 @@ class ToolBox:
 
         if t.get("workspace", True):
             self._add_workspace_tools()
+
+        # Claude cerca sul web dai server di Anthropic; gli altri cervelli con questi strumenti.
+        llm = self.cfg.get("llm", {})
+        if llm.get("web_search", True) and llm.get("provider", "claude") != "claude":
+            self._add_web_tools()
+
+    def _add_web_tools(self):
+        from .websearch import WebSearch
+
+        llm = self.cfg["llm"]
+        web = WebSearch(str(llm.get("web_search_engine") or "duckduckgo"), str(llm.get("searxng_url") or ""))
+        self._add(Tool(
+            "web_search",
+            "Cerca su internet: notizie, meteo, risultati sportivi, prezzi, orari, fatti recenti o che non conosci. "
+            "Restituisce titoli, indirizzi ed estratti dei primi risultati.",
+            _obj({"query": {"type": "string", "description": "Cosa cercare, in poche parole (es. 'meteo Milano domani')"}},
+                 ["query"]),
+            lambda query: web.search(query),
+        ))
+        self._add(Tool(
+            "web_fetch",
+            "Legge il testo di una pagina trovata con web_search (usa l'indirizzo esatto di un risultato). "
+            "Serve quando gli estratti non bastano.",
+            _obj({"url": {"type": "string"}}, ["url"]),
+            lambda url: web.fetch(url),
+        ))
 
     def _add_home_assistant_tools(self):
         from .homeassistant import HomeAssistant, needs_confirmation

@@ -1,4 +1,4 @@
-"""Avvio del backend: python -m waifu  (oppure: python -m waifu profile|setup|verify-key|verify-ha)"""
+"""Avvio del backend: python -m sofia  (oppure: python -m sofia profile|setup|verify-key|verify-ha)"""
 from __future__ import annotations
 
 import asyncio

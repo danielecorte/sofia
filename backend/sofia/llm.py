@@ -55,6 +55,13 @@ Lavoro sui file (strumenti ws_*, create_document, create_presentation):
 
 Sistema operativo: {os_name}.{no_web}"""
 
+WEB_TOOLS_PROMPT = """
+
+Ricerca web (strumenti web_search e web_fetch):
+- Per notizie, meteo, risultati, prezzi, orari o fatti recenti cerca con web_search invece di inventare.
+- Di solito bastano gli estratti; leggi una pagina con web_fetch solo se servono dettagli.
+- Rispondi a voce in breve, senza leggere indirizzi web."""
+
 NO_WEB_PROMPT = """
 Non puoi cercare su internet: per notizie recenti, meteo o prezzi di' che non puoi controllarli."""
 
@@ -111,6 +118,8 @@ class Brain:
         )
         if "ha_call_service" in toolbox.tools:
             self.system += HOME_ASSISTANT_PROMPT
+        if "web_search" in toolbox.tools:
+            self.system += WEB_TOOLS_PROMPT
 
     # -------------------------------------------------------------- cronologia
 
@@ -315,6 +324,7 @@ def openai_client(provider: str, key: str | None = None, url: str | None = None,
 
 class OpenAICompatibleBrain(Brain):
     def __init__(self, cfg: dict, toolbox: ToolBox):
+        self.web_search = "web_search" in toolbox.tools  # ricerca dal nostro codice (vedi websearch.py)
         super().__init__(cfg, toolbox)
         if self.provider == "openai":
             self.model = str(self.llm.get("openai_model") or "")

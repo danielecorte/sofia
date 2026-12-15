@@ -16,8 +16,8 @@ Funziona su **Linux** e **Windows**.
 | Cervello | a scelta: Claude (`claude-opus-5-5`), OpenAI o un modello locale (Ollama, LM Studio) con tool use | cloud o locale |
 | Voce | Kokoro `if_sara` / `im_nicola` (oppure Piper `paola` / `riccardo`, più veloce) | locale |
 
-Al cervello va solo il testo della conversazione; l'audio resta sul PC. Con un modello locale non
-esce niente dal computer.
+Al cervello va solo il testo della conversazione; l'audio resta sul PC. Con un modello locale escono
+solo le ricerche sul web.
 
 ## Installazione
 
@@ -98,8 +98,8 @@ gli avatar restano. Per disattivare il controllo: variabile d'ambiente `SOFIA_NO
 |---|---|---|---|
 | Serve | API key di Anthropic (o `ant auth login`) | API key di OpenAI | Ollama o LM Studio |
 | Costo | a consumo | a consumo | gratis |
-| Ricerca web | sì | no (per ora) | no |
-| Privacy | il testo va ad Anthropic | il testo va a OpenAI | niente esce dal PC |
+| Ricerca web | sì, dai server di Anthropic | sì, dal tuo PC | sì, dal tuo PC |
+| Privacy | il testo va ad Anthropic | il testo va a OpenAI | escono solo le ricerche web |
 
 Azioni sul PC, file, documenti, Home Assistant e conferme funzionano con tutti e tre. Si cambia quando
 vuoi: *tasto destro sull'avatar → Impostazioni…*. Con OpenAI e i modelli locali l'elenco dei modelli
@@ -116,6 +116,13 @@ Poi **Prova il modello**: deve saper usare gli strumenti, altrimenti l'assistent
   LM Studio: impostazioni del modello), altrimenti istruzioni e strumenti vengono tagliati.
 
 Se il server vuole una chiave, mettila nel file `.env` come `LOCAL_LLM_API_KEY=...`.
+
+**Ricerca web con OpenAI e modelli locali.** La fa il tuo PC: l'assistente cerca su DuckDuckGo (senza
+chiave) e, se gli estratti non bastano, legge una delle pagine trovate. Per sicurezza legge solo
+pagine uscite dai risultati e mai indirizzi della rete di casa. Se preferisci un motore tuo, usa
+un'istanza [SearXNG](https://docs.searxng.org) con il formato JSON attivo:
+`llm.web_search_engine: "searxng"` e `llm.searxng_url` in `config.yaml`. Per disattivarla:
+`llm.web_search: false`.
 
 ### Accesso a Claude
 Il modo più semplice, sul tuo PC, è accedere dal browser con il tuo account Claude Console
@@ -229,7 +236,7 @@ di agire. Nomi e stati delle entità vengono mandati al cervello per rispondere.
 - **Spegnere, riavviare e sospendere** chiedono sempre conferma, a voce ("sì"/"no") o con i pulsanti nel fumetto.
   L'operazione parte dopo 10 secondi e la puoi annullare ("annulla lo spegnimento").
 - **Email** (sola lettura, non le segna come lette): imposta `tools.email: true`, compila la sezione
-  `email` e metti la password nella variabile `WAIFU_EMAIL_PASSWORD`. Per Gmail serve una
+  `email` e metti la password nella variabile `SOFIA_EMAIL_PASSWORD`. Per Gmail serve una
   *password per le app* (Account Google → Sicurezza → Verifica in due passaggi → Password per le app).
   Il testo delle email viene mandato al cervello per riassumerlo.
 - **Comandi di shell arbitrari** (`tools.run_command`) sono disattivati di default. Se li attivi,
@@ -266,7 +273,7 @@ installer/
   installa_gui.py  installer grafico dai sorgenti
 backend/
   sofia-backend.spec  pacchetto PyInstaller del backend
-backend/waifu/   (il pacchetto Python conserva il nome storico)
+backend/sofia/
   profile.py     nome, avatar, voce, cervello e chiavi (procedura guidata)
   setup_cli.py   comandi profile / setup / verify-key / selftest
   assistant.py   ciclo principale: attesa → ascolto → risposta → voce
@@ -274,6 +281,7 @@ backend/waifu/   (il pacchetto Python conserva il nome storico)
   audio.py       microfono e fine frase (VAD)
   stt.py         trascrizione (faster-whisper)
   llm.py         il cervello (Claude, OpenAI, locale): streaming e ciclo dei tool
+  websearch.py   ricerca web per OpenAI e modelli locali (DuckDuckGo o SearXNG)
   tools.py       azioni sul PC
   tts.py         voce (Kokoro o Piper)
   workspace.py   cartella di lavoro: file, comandi, documenti, presentazioni
@@ -283,5 +291,5 @@ frontend/
   renderer/      scena 3D, animazioni, labiale, fumetto; setup.* = procedura guidata
 ```
 
-Per avviare il backend da solo (utile per vedere i log): `cd backend && .venv/bin/python -m waifu`,
-poi l'avatar con `WAIFU_NO_BACKEND=1 ./avvia.sh`.
+Per avviare il backend da solo (utile per vedere i log): `cd backend && .venv/bin/python -m sofia`,
+poi l'avatar con `SOFIA_NO_BACKEND=1 ./avvia.sh`.
