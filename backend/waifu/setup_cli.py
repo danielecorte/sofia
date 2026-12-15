@@ -3,12 +3,16 @@
     python -m waifu profile       -> stampa le scelte attuali (JSON)
     python -m waifu verify-key    <- chiave su stdin             -> {"ok": true|false|null, "message": ...}
     python -m waifu verify-ha     <- {"url", "token"} su stdin  -> {"ok": true|false, "message": ...}
+    python -m waifu list-models   <- {"provider", "key", "url"}  -> {"ok", "message", "models": [...], "url"}
+    python -m waifu test-model    <- {"provider", "model", "key", "url"} -> {"ok": true|false|null, "message"}
     python -m waifu setup         <- JSON su stdin               -> eventi JSON, uno per riga
 
 JSON di `setup`: {"name": "Sofia", "avatar": "female|male|custom", "model": "/percorso.vrm",
 "voice": "female|male", "key": "sk-ant-...",
-"home_assistant": {"enabled": true, "url": "http://...:8123", "token": "..."}}; senza "key" la chiave
-salvata resta com'è (lo stesso per "token" di Home Assistant, e senza "home_assistant" non cambia nulla).
+"home_assistant": {"enabled": true, "url": "http://...:8123", "token": "..."},
+"brain": {"provider": "claude|openai|local", "model": "...", "url": "http://localhost:11434/v1", "key": "sk-..."}};
+senza "key" la chiave salvata resta com'è (lo stesso per "token" di Home Assistant e per "key" di OpenAI
+in "brain"; senza "home_assistant" o "brain" non cambia nulla).
 Chiavi e token arrivano sempre da stdin, mai dalla riga di comando.
 """
 from __future__ import annotations
@@ -59,6 +63,14 @@ def cmd_setup() -> int:
     if ha is not None and not isinstance(ha, dict):
         emit("error", message="Impostazioni di Home Assistant non valide.")
         return 1
+    brain = req.get("brain")
+    if brain is not None:
+        if not isinstance(brain, dict) or brain.get("provider") not in profile.PROVIDERS:
+            emit("error", message="Scelta del cervello non valida.")
+            return 1
+        if brain["provider"] != "claude" and not str(brain.get("model") or "").strip():
+            emit("error", message="Scegli il modello da usare.")
+            return 1
     if ha and ha.get("enabled"):
         from .homeassistant import normalize_url, valid_url
 
@@ -75,6 +87,11 @@ def cmd_setup() -> int:
     ]
     if key is not None:
         steps.append(("Salvo la chiave", lambda: profile.write_key(str(key).strip())))
+    if brain is not None:
+        bkey = brain.get("key")
+        steps.append(("Imposto il cervello", lambda: profile.apply_brain(
+            brain["provider"], str(brain.get("model") or "").strip(), str(brain.get("url") or ""),
+            None if bkey is None else str(bkey))))
     if ha is not None:
         token = ha.get("token")
         steps.append(("Configuro Home Assistant", lambda: profile.apply_home_assistant(
@@ -85,9 +102,8 @@ def cmd_setup() -> int:
         for i, (title, fn) in enumerate(steps):
             emit("step", index=i, total=len(steps) + 1, title=title)
             fn()
-        emit("step", index=len(steps), total=len(steps) + 1, title="Verifico la API key")
-        saved = profile.read_key()
-        status = profile.verify_key(saved) if saved else (None, "Nessuna chiave: accedi con «ant auth login».")
+        emit("step", index=len(steps), total=len(steps) + 1, title="Verifico il cervello")
+        status = profile.verify_brain()
         log(status[1])
         ha_status = None
         if ha and ha.get("enabled"):
@@ -125,6 +141,33 @@ def cmd_verify_ha() -> int:
     return 0
 
 
+def _read_json() -> dict:
+    try:
+        req = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        req = {}
+    return req if isinstance(req, dict) else {}
+
+
+def cmd_list_models() -> int:
+    req = _read_json()
+    r = profile.list_models(str(req.get("provider") or ""), str(req.get("key") or "").strip(), str(req.get("url") or ""))
+    print(json.dumps(r, ensure_ascii=False))
+    return 0
+
+
+def cmd_test_model() -> int:
+    req = _read_json()
+    provider = str(req.get("provider") or "")
+    if provider not in ("openai", "local"):
+        ok, msg = False, "Cervello non valido."
+    else:
+        ok, msg = profile.test_model(provider, str(req.get("model") or ""), str(req.get("key") or "").strip(),
+                                     str(req.get("url") or ""))
+    print(json.dumps({"ok": ok, "message": msg}, ensure_ascii=False))
+    return 0
+
+
 def cmd_selftest() -> int:
     """Controlla il pacchetto: librerie native, dati inclusi e, se ci sono le voci, una sintesi vera."""
     import importlib
@@ -132,7 +175,7 @@ def cmd_selftest() -> int:
 
     results, ok = {}, True
     for mod in ("numpy", "sounddevice", "ctranslate2", "faster_whisper", "onnxruntime", "kokoro_onnx",
-                "piper", "anthropic", "websockets", "yaml", "psutil", "pptx", "docx", "markdown"):
+                "piper", "anthropic", "openai", "websockets", "yaml", "psutil", "pptx", "docx", "markdown"):
         try:
             importlib.import_module(mod)
             results[mod] = "ok"
@@ -184,5 +227,9 @@ def run(argv: list[str]) -> int:
         return cmd_verify_ha()
     if cmd == "setup":
         return cmd_setup()
+    if cmd == "list-models":
+        return cmd_list_models()
+    if cmd == "test-model":
+        return cmd_test_model()
     print(f"comando sconosciuto: {cmd}", file=sys.stderr)
     return 2

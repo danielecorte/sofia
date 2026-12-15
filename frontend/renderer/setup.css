@@ -26,7 +26,10 @@ input[type=text], input[type=password] {
   font: inherit; font-size: 15px; padding: 7px 10px; border: 1px solid #cdbfc8; border-radius: 6px; background: #fff;
 }
 input[type=text]:focus, input[type=password]:focus { outline: 2px solid #e0457b55; border-color: #e0457b; }
-#key { flex: 1; min-width: 300px; font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
+.secret { flex: 1; min-width: 300px; font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
+#local-url { flex: 1; min-width: 300px; }
+select { font: inherit; font-size: 15px; padding: 6px 8px; border: 1px solid #cdbfc8; border-radius: 6px; background: #fff; color: #2b2330; max-width: 460px; }
+#p-claude, #p-openai, #p-local { margin-top: 14px; }
 #name { width: 260px; }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; color: #6b5d66; font-size: 13px; }
 .field input { color: #2b2330; }

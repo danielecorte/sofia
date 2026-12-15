@@ -1,4 +1,4 @@
-"""Ciclo principale: wake word -> ascolto -> trascrizione -> Claude -> voce."""
+"""Ciclo principale: wake word -> ascolto -> trascrizione -> cervello (Claude, OpenAI o locale) -> voce."""
 from __future__ import annotations
 
 import base64
@@ -10,10 +10,9 @@ import traceback
 import uuid
 from typing import Callable
 
-import anthropic
 
 from .audio import NO_AUDIO_MESSAGE, TOO_LOUD_MESSAGE, Microphone, UtteranceRecorder
-from .llm import Brain
+from .llm import create_brain
 from .stt import Transcriber
 from .tools import ToolBox
 from .tts import Speaker
@@ -157,7 +156,7 @@ class Assistant:
         self.tts = Speaker(cfg)
         self.toolbox = ToolBox(cfg, announce=lambda text: self.inbox.put({"type": "announce", "text": text}))
         self.toolbox.render_pdf = self.render_pdf
-        self.brain = Brain(cfg, self.toolbox)
+        self.brain = create_brain(cfg, self.toolbox)
         print(f"[assistente] pronta! Strumenti: {', '.join(self.toolbox.tools) or 'nessuno'}")
 
     # -------------------------------------------------------------- messaggi dalla UI
@@ -317,15 +316,12 @@ class Assistant:
                 on_tool=lambda name: self.send({"type": "tool", "name": name}),
                 should_stop=self.stop_requested.is_set,
             )
-        except anthropic.AuthenticationError:
-            pipeline.feed("[triste] Non riesco a collegarmi a Claude: controlla la chiave API o fai il login.")
-        except anthropic.RateLimitError:
-            pipeline.feed("[triste] Ho raggiunto il limite di richieste, riprova fra poco.")
-        except anthropic.APIConnectionError:
-            pipeline.feed("[triste] Non riesco a connettermi a internet.")
-        except anthropic.APIStatusError as e:
-            print(f"[llm] errore API {e.status_code}: {e.message}")
-            pipeline.feed("[triste] C'è stato un errore con il servizio, riprova.")
+        except Exception as e:  # noqa: BLE001
+            spoken = self.brain.spoken_error(e)
+            if spoken is None:
+                raise
+            print(f"[llm] {type(e).__name__}: {e}")
+            pipeline.feed(spoken)
         finally:
             pipeline.flush()
             self.send({"type": "assistant_done"})

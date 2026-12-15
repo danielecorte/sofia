@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -122,6 +123,173 @@ def verify_key(key: str) -> tuple[bool | None, str]:
     except anthropic.APIConnectionError:
         return None, "Non riesco a contattare Anthropic: controlla la connessione."
     return True, "Chiave valida."
+
+
+# =========================================================== cervello: OpenAI e modelli locali
+
+PROVIDERS = ("claude", "openai", "local")
+OPENAI_KEY_ENV = "OPENAI_API_KEY"
+# Server locali compatibili con l'API di OpenAI, sulle porte standard.
+LOCAL_SERVERS = (("Ollama", "http://localhost:11434/v1"), ("LM Studio", "http://localhost:1234/v1"))
+# Modelli di OpenAI che non servono per conversare (audio, immagini, embedding, ...).
+_OPENAI_SKIP = ("audio", "realtime", "transcribe", "tts", "image", "search", "embedding", "moderation",
+                "instruct", "dall-e", "whisper", "davinci", "babbage", "codex", "computer-use", "deep-research", "sora")
+
+
+def looks_like_openai_key(key: str) -> bool:
+    return key.startswith("sk-") and not key.startswith("sk-ant-") and len(key) >= 20 and not any(c.isspace() for c in key)
+
+
+def _openai_error(e: Exception, who: str) -> tuple[bool | None, str]:
+    import openai
+
+    if isinstance(e, openai.AuthenticationError):
+        return False, "La chiave non è valida (rifiutata da OpenAI)." if who == "OpenAI" else f"{who} rifiuta l'accesso."
+    if isinstance(e, openai.PermissionDeniedError):
+        return False, "La chiave non ha i permessi necessari."
+    if isinstance(e, openai.APITimeoutError):
+        return None, f"{who} non ha risposto in tempo."
+    if isinstance(e, openai.APIConnectionError):
+        return None, ("Non riesco a contattare OpenAI: controlla la connessione." if who == "OpenAI"
+                      else f"Nessun server all'indirizzo indicato: {who} è acceso?")
+    if isinstance(e, openai.APIStatusError):
+        return None, f"{who} ha risposto con un errore ({e.status_code}): {str(e.message)[:200]}"
+    return None, f"Errore: {e}"
+
+def _sort_openai_models(models: list) -> list[str]:
+
+    ids = [m for m in models if re.match(r"^(gpt-|chatgpt-|o\d)", m.id) and not any(s in m.id for s in _OPENAI_SKIP)]
+    dated = lambda m: bool(re.search(r"-\d{4}-\d{2}-\d{2}$", m.id))  # noqa: E731  (snapshot con la data: in fondo)
+    ids.sort(key=lambda m: (dated(m), -(getattr(m, "created", 0) or 0), m.id))
+    return [m.id for m in ids]
+
+
+def list_models(provider: str, key: str = "", url: str = "") -> dict:
+    """Modelli disponibili. Locale: prova l'indirizzo dato e poi le porte standard di Ollama e LM Studio."""
+    from .llm import openai_client
+
+    if provider == "openai":
+        key = key or read_env(OPENAI_KEY_ENV)
+        if not key:
+            return {"ok": False, "message": "Inserisci prima la chiave di OpenAI.", "models": []}
+        try:
+            models = _sort_openai_models(list(openai_client("openai", key=key, timeout=20).models.list()))
+        except Exception as e:  # noqa: BLE001
+            ok, msg = _openai_error(e, "OpenAI")
+            return {"ok": ok, "message": msg, "models": []}
+        if not models:
+            return {"ok": False, "message": "La chiave funziona, ma l'account non ha modelli per conversare.", "models": []}
+        return {"ok": True, "message": f"Chiave valida: {_n_models(models)} disponibili.", "models": models}
+
+    if provider != "local":
+        return {"ok": False, "message": "Cervello sconosciuto.", "models": []}
+    candidates = []
+    if url.strip():
+        candidates.append(("il server", normalize_local_url(url)))
+    candidates += [c for c in LOCAL_SERVERS if c[1] not in (u for _, u in candidates)]
+    last = "Nessun server trovato: avvia Ollama o LM Studio (in LM Studio: scheda Developer → Start Server)."
+    for name, u in candidates:
+        try:
+            found = list(openai_client("local", url=u, timeout=4).models.list())
+        except Exception as e:  # noqa: BLE001
+            if url.strip() and u == candidates[0][1]:
+                last = _openai_error(e, "Il server")[1]
+            continue
+        models = sorted(m.id for m in found if "embed" not in m.id.lower())
+        if not models:
+            return {"ok": False, "url": u, "models": [],
+                    "message": f"{name if name != 'il server' else 'Il server'} risponde ma non ha modelli: "
+                               "scaricane uno (es. «ollama pull» seguito dal nome del modello)."}
+        label = name if name != "il server" else u
+        return {"ok": True, "url": u, "models": models, "message": f"Trovato {label}: {_n_models(models)}."}
+    return {"ok": False, "message": last, "models": []}
+
+
+def _n_models(models: list) -> str:
+    return "1 modello" if len(models) == 1 else f"{len(models)} modelli"
+
+
+def normalize_local_url(url: str) -> str:
+    url = url.strip().rstrip("/")
+    if url and "://" not in url:
+        url = "http://" + url
+    if url and not url.endswith("/v1"):
+        url += "/v1"
+    return url
+
+
+def test_model(provider: str, model: str, key: str = "", url: str = "") -> tuple[bool | None, str]:
+    """Prova vera: una domanda che si risolve solo con uno strumento. Così si vede se il modello li sa usare."""
+    from .llm import openai_client
+
+    if not model:
+        return False, "Scegli prima un modello."
+    key = key or (read_env(OPENAI_KEY_ENV) if provider == "openai" else "")
+    client = openai_client(provider, key=key, url=normalize_local_url(url) if provider == "local" else None,
+                           timeout=300)
+    tool = {"type": "function", "function": {
+        "name": "imposta_timer",
+        "description": "Imposta un timer.",
+        "parameters": {"type": "object", "properties": {"minuti": {"type": "integer"}}, "required": ["minuti"]},
+    }}
+    t0 = time.monotonic()
+    try:
+        r = client.chat.completions.create(
+            model=model, tools=[tool],
+            messages=[{"role": "system", "content": "Sei un assistente vocale. Usa gli strumenti quando servono."},
+                      {"role": "user", "content": "Mettimi un timer di 5 minuti."}],
+        )
+    except Exception as e:  # noqa: BLE001
+        text = str(getattr(e, "message", e)).lower()
+        if "tool" in text and "support" in text:
+            return False, "Questo modello non supporta gli strumenti: scegline un altro (es. qwen, llama 3.1+, mistral)."
+        return _openai_error(e, "OpenAI" if provider == "openai" else "Il server")
+    secs = time.monotonic() - t0
+    msg = r.choices[0].message if r.choices else None
+    calls = (msg.tool_calls or []) if msg else []
+    if not calls or calls[0].function.name != "imposta_timer":
+        return False, ("Il modello risponde ma non usa gli strumenti: non potrebbe agire sul PC. "
+                       "Scegline uno più capace (es. qwen, llama 3.1+, mistral).")
+    slow = (" È lento: su questo PC le risposte arriveranno con ritardo (con una GPU va molto meglio)."
+            if secs > 20 else "")
+    return True, f"Funziona: sa usare gli strumenti (risposta in {secs:.0f} s).{slow}"
+
+
+def apply_brain(provider: str, model: str = "", url: str = "", key: str | None = None) -> None:
+    """Scrive il cervello scelto in config.yaml; la chiave di OpenAI va nel file .env."""
+    text = config_text()
+    text = set_scalar(text, "llm", "provider", _yaml_str(provider))
+    if provider == "openai":
+        text = set_scalar(text, "llm", "openai_model", _yaml_str(model), after="web_search")
+    elif provider == "local":
+        text = set_scalar(text, "llm", "local_url", _yaml_str(normalize_local_url(url)), after="web_search")
+        text = set_scalar(text, "llm", "local_model", _yaml_str(model), after="local_url")
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(text, encoding="utf-8")
+    if key is not None:
+        write_env(OPENAI_KEY_ENV, key.strip())
+
+
+def verify_brain() -> tuple[bool | None, str]:
+    """Controllo finale della procedura guidata, sul cervello salvato."""
+    text = config_text()
+    provider = get_scalar(text, "llm", "provider") or "claude"
+    if provider == "claude":
+        key = read_key()
+        return verify_key(key) if key else (None, "Nessuna chiave: accedi con «ant auth login».")
+    if provider == "openai":
+        r = list_models("openai")
+        model = get_scalar(text, "llm", "openai_model") or ""
+        if r["ok"] and model not in r["models"]:
+            return False, f"Il modello {model or '(nessuno)'} non è tra quelli del tuo account."
+        return r["ok"], r["message"] if not r["ok"] else f"OpenAI pronto ({model})."
+    r = list_models("local", url=get_scalar(text, "llm", "local_url") or "")
+    model = get_scalar(text, "llm", "local_model") or ""
+    if not r["ok"]:
+        return None, r["message"] + " Avvialo prima di parlare con l'assistente."
+    if model not in r["models"]:
+        return False, f"Il modello {model or '(nessuno)'} non c'è più sul server: sceglilo di nuovo."
+    return True, f"Modello locale pronto ({model})."
 
 
 # =========================================================== config.yaml (modifiche riga per riga)
@@ -387,6 +555,8 @@ def read_profile() -> dict:
     gender = gender if gender in VOICES else "female"
     model = current_model()
     key = read_key()
+    openai_key = read_env(OPENAI_KEY_ENV)
+    provider = get_scalar(text, "llm", "provider") or "claude"
     ha_token = read_env(ha_token_env(text))
     return {
         "configured": CONFIG_FILE.exists() and model is not None,
@@ -397,6 +567,12 @@ def read_profile() -> dict:
         "model": str(model) if model else "",
         "has_key": bool(key),
         "key_hint": ("…" + key[-4:]) if key else "",
+        "provider": provider if provider in PROVIDERS else "claude",
+        "openai_model": get_scalar(text, "llm", "openai_model") or "",
+        "has_openai_key": bool(openai_key),
+        "openai_key_hint": ("…" + openai_key[-4:]) if openai_key else "",
+        "local_url": get_scalar(text, "llm", "local_url") or LOCAL_SERVERS[0][1],
+        "local_model": get_scalar(text, "llm", "local_model") or "",
         "ha_enabled": (get_scalar(text, "tools", "home_assistant") or "").lower() == "true",
         "ha_url": get_scalar(text, "home_assistant", "url") or "",
         "has_ha_token": bool(ha_token),

@@ -13,10 +13,11 @@ Funziona su **Linux** e **Windows**.
 | Avatar | Electron + three.js + three-vrm, finestra trasparente sempre in primo piano | locale |
 | Wake word | VAD + Whisper `base` che riconosce il nome (oppure openWakeWord) | locale |
 | Trascrizione | faster-whisper `base` (o più grande se hai una GPU), italiano | locale |
-| Cervello | Claude (`claude-opus-5-5`) con tool use | cloud (API Anthropic) |
+| Cervello | a scelta: Claude (`claude-opus-5-5`), OpenAI o un modello locale (Ollama, LM Studio) con tool use | cloud o locale |
 | Voce | Kokoro `if_sara` / `im_nicola` (oppure Piper `paola` / `riccardo`, più veloce) | locale |
 
-Solo il testo della conversazione va all'API di Claude; l'audio resta sul PC.
+Al cervello va solo il testo della conversazione; l'audio resta sul PC. Con un modello locale non
+esce niente dal computer.
 
 ## Installazione
 
@@ -35,7 +36,8 @@ Su Windows il setup non è firmato digitalmente: se SmartScreen avvisa, *Ulterio
 Esegui comunque*.
 
 Al **primo avvio** si apre la procedura guidata:
-1. la tua **API key di Claude** (resta sul PC), verificata con Anthropic;
+1. il **cervello**: Claude (API key di Anthropic), OpenAI (API key di OpenAI) o un **modello locale**
+   (vedi [Scegliere il cervello](#scegliere-il-cervello)); le chiavi restano sul PC;
 2. l'**avatar**: femmina, maschio oppure **un tuo modello `.vrm`**; la **voce** cambia di conseguenza
    (Sara femminile / Nicola maschile; con un modello tuo scegli tu quale);
 3. il **nome** dell'assistente, che è anche la parola per attivarlo (predefinito: *Sofia*);
@@ -89,6 +91,31 @@ una versione nuova chiede se aggiornare (*Aggiorna*, *Più tardi*, *Salta questa
 
 Chi usa una beta riceve anche le beta; gli altri solo le versioni stabili. Le impostazioni, la chiave e
 gli avatar restano. Per disattivare il controllo: variabile d'ambiente `SOFIA_NO_UPDATES=1`.
+
+### Scegliere il cervello
+
+| | Claude | OpenAI | Modello locale |
+|---|---|---|---|
+| Serve | API key di Anthropic (o `ant auth login`) | API key di OpenAI | Ollama o LM Studio |
+| Costo | a consumo | a consumo | gratis |
+| Ricerca web | sì | no (per ora) | no |
+| Privacy | il testo va ad Anthropic | il testo va a OpenAI | niente esce dal PC |
+
+Azioni sul PC, file, documenti, Home Assistant e conferme funzionano con tutti e tre. Si cambia quando
+vuoi: *tasto destro sull'avatar → Impostazioni…*. Con OpenAI e i modelli locali l'elenco dei modelli
+arriva dal servizio.
+
+**Modello locale.** Installa [Ollama](https://ollama.com) (poi ad esempio `ollama pull qwen3:8b`)
+oppure [LM Studio](https://lmstudio.ai) (scarica un modello e avvia il server dalla scheda *Developer*).
+Nella procedura guidata *Cerca* trova da solo il server sulle porte standard (Ollama 11434, LM Studio
+1234); per altri server compatibili con l'API di OpenAI scrivi l'indirizzo (es. `http://pc-di-casa:8080/v1`).
+Poi **Prova il modello**: deve saper usare gli strumenti, altrimenti l'assistente non può agire sul PC
+(vanno bene ad esempio Qwen, Llama 3.1 o successivi, Mistral). Due consigli:
+- senza una scheda video dedicata i modelli sono lenti: meglio quelli piccoli (7-8 miliardi di parametri);
+- imposta una lunghezza del contesto di almeno 16 000 token (Ollama: variabile `OLLAMA_CONTEXT_LENGTH`;
+  LM Studio: impostazioni del modello), altrimenti istruzioni e strumenti vengono tagliati.
+
+Se il server vuole una chiave, mettila nel file `.env` come `LOCAL_LLM_API_KEY=...`.
 
 ### Accesso a Claude
 Il modo più semplice, sul tuo PC, è accedere dal browser con il tuo account Claude Console
@@ -183,7 +210,7 @@ file `.env` (`HOME_ASSISTANT_TOKEN`). Con `https` e un certificato autofirmato i
 Esempi: *"accendi la luce della cucina al 50%"*, *"che temperatura c'è in sala?"*, *"metti il
 termostato a 20 gradi"*, *"attiva la scena cinema"*. Serrature, allarmi, tapparelle e ogni servizio
 fuori dai dispositivi comuni (luci, prese, clima, media player, scene...) **chiedono conferma** prima
-di agire. Nomi e stati delle entità vengono mandati a Claude per rispondere.
+di agire. Nomi e stati delle entità vengono mandati al cervello per rispondere.
 
 ## Configurazione (`config.yaml`)
 
@@ -204,7 +231,7 @@ di agire. Nomi e stati delle entità vengono mandati a Claude per rispondere.
 - **Email** (sola lettura, non le segna come lette): imposta `tools.email: true`, compila la sezione
   `email` e metti la password nella variabile `WAIFU_EMAIL_PASSWORD`. Per Gmail serve una
   *password per le app* (Account Google → Sicurezza → Verifica in due passaggi → Password per le app).
-  Il testo delle email viene mandato a Claude per riassumerlo.
+  Il testo delle email viene mandato al cervello per riassumerlo.
 - **Comandi di shell arbitrari** (`tools.run_command`) sono disattivati di default. Se li attivi,
   ogni comando chiede conferma, ma valuta bene il rischio.
 - Musica su Linux: installa `playerctl`.
@@ -240,13 +267,13 @@ installer/
 backend/
   sofia-backend.spec  pacchetto PyInstaller del backend
 backend/waifu/   (il pacchetto Python conserva il nome storico)
-  profile.py     nome, avatar, voce e chiave (procedura guidata)
+  profile.py     nome, avatar, voce, cervello e chiavi (procedura guidata)
   setup_cli.py   comandi profile / setup / verify-key / selftest
   assistant.py   ciclo principale: attesa → ascolto → risposta → voce
   wakeword.py    rilevamento del nome (Whisper o openWakeWord)
   audio.py       microfono e fine frase (VAD)
   stt.py         trascrizione (faster-whisper)
-  llm.py         conversazione con Claude, streaming e ciclo dei tool
+  llm.py         il cervello (Claude, OpenAI, locale): streaming e ciclo dei tool
   tools.py       azioni sul PC
   tts.py         voce (Kokoro o Piper)
   workspace.py   cartella di lavoro: file, comandi, documenti, presentazioni

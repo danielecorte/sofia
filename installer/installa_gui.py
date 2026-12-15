@@ -3,7 +3,7 @@
 Per chi non vuole compilare nulla ci sono i pacchetti pronti (setup .exe, AppImage, .deb) nelle
 Release di GitHub. Questo installer serve a chi lavora sui sorgenti: controlla i requisiti, installa
 le dipendenze (Python e Electron) e avvia l'app, che al primo avvio apre la procedura guidata
-(chiave di Claude, avatar, voce, nome, avvio automatico).
+(cervello: Claude, OpenAI o modello locale; avatar, voce, nome, avvio automatico).
 
 Uso:  python installer/installa_gui.py
 """
@@ -223,9 +223,9 @@ class Installer(tk.Tk):
         self.clear()
         self.header(f"Installazione di {APP}", "Dai sorgenti: per chi sviluppa o vuole l'ultima versione")
         ttk.Label(self.body, text="Cosa farò", style="Title.TLabel").pack(anchor="w")
-        self.hint("• installo le librerie Python del backend (riconoscimento vocale, voce, Claude), ~1 GB\n"
+        self.hint("• installo le librerie Python del backend (riconoscimento vocale, voce, Claude e OpenAI), ~1 GB\n"
                   "• installo l'avatar 3D (Electron)\n"
-                  "• avvio l'app: al primo avvio chiede la API key di Claude e ti fa scegliere avatar, voce, "
+                  "• avvio l'app: al primo avvio ti fa scegliere il cervello (Claude, OpenAI o un modello locale), avatar, voce, "
                   "nome e avvio automatico")
         r = ttk.Frame(self.body)
         r.pack(anchor="w", pady=(10, 0))

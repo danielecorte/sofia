@@ -19,30 +19,81 @@
         scrive documenti e presentazioni. Lo chiami per nome e ti risponde a voce.</p>
       <h2>In pochi passi</h2>
       <ol class="steps">
-        <li>inserisci la tua API key di Claude</li>
+        <li>scegli il cervello: Claude, OpenAI o un modello che gira sul tuo PC</li>
         <li>scegli avatar, voce e nome</li>
         <li>se vuoi, collega Home Assistant per comandare la casa</li>
         <li>scarico voce, riconoscimento vocale e modello 3D (circa 500 MB, una volta sola)</li>
       </ol>
-      <p class="hint">Il riconoscimento vocale e la voce funzionano sul tuo PC: ad Anthropic va solo il testo delle conversazioni.</p>
+      <p class="hint">Il riconoscimento vocale e la voce funzionano sul tuo PC: al servizio che scegli come cervello va solo
+        il testo delle conversazioni. Con un modello locale non esce niente dal computer.</p>
     </section>
 
-    <!-- 1: chiave -->
-    <section data-page="key" data-title="Accesso a Claude" data-sub="Il cervello dell'assistente è Claude di Anthropic">
-      <h2>La tua API key di Claude</h2>
-      <p class="hint">La chiave resta sul tuo PC, nella cartella dei dati del programma.</p>
-      <div class="row">
-        <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
-        <label class="inline"><input id="key-show" type="checkbox"> Mostra</label>
+    <!-- 1: cervello -->
+    <section data-page="brain" data-title="Il cervello" data-sub="Chi capisce le tue richieste e decide cosa rispondere">
+      <div class="cards">
+        <label class="card"><input type="radio" name="provider" value="claude"><span class="sym">✦</span>
+          <span><b>Claude</b><small>Anthropic · consigliato, con ricerca web</small></span></label>
+        <label class="card"><input type="radio" name="provider" value="openai"><span class="sym">◎</span>
+          <span><b>OpenAI</b><small>API key di OpenAI</small></span></label>
+        <label class="card"><input type="radio" name="provider" value="local"><span class="sym">⌂</span>
+          <span><b>Modello locale</b><small>Ollama, LM Studio… gratis, sul tuo PC</small></span></label>
       </div>
-      <div class="row">
-        <button id="btn-keys" type="button">Crea una API key…</button>
-        <button id="btn-verify" type="button">Verifica la chiave</button>
+
+      <div id="p-claude">
+        <h2>La tua API key di Claude</h2>
+        <div class="row">
+          <input id="key" class="secret" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+          <label class="inline"><input id="key-show" type="checkbox"> Mostra</label>
+        </div>
+        <div class="row">
+          <button id="btn-keys" type="button">Crea una API key…</button>
+          <button id="btn-verify" type="button">Verifica la chiave</button>
+        </div>
+        <p id="key-status" class="status"></p>
+        <p id="key-saved" class="hint hidden"></p>
+        <p class="hint">Non hai una chiave? Creala su platform.claude.com (<i>Settings → API keys</i>): inizia con
+          <code>sk-ant-</code>. In alternativa lascia vuoto e accedi dal terminale con <code>ant auth login</code>.</p>
       </div>
-      <p id="key-status" class="status"></p>
-      <p id="key-saved" class="hint hidden"></p>
-      <p class="hint">Non hai una chiave? Creala su platform.claude.com (<i>Settings → API keys</i>): inizia con
-        <code>sk-ant-</code>. In alternativa lascia vuoto e accedi dal terminale con <code>ant auth login</code>.</p>
+
+      <div id="p-openai" class="hidden">
+        <h2>La tua API key di OpenAI</h2>
+        <div class="row">
+          <input id="openai-key" class="secret" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
+          <label class="inline"><input id="openai-key-show" type="checkbox"> Mostra</label>
+        </div>
+        <div class="row">
+          <button id="btn-openai-keys" type="button">Crea una API key…</button>
+          <button id="btn-openai-load" type="button">Verifica e carica i modelli</button>
+        </div>
+        <p id="openai-status" class="status"></p>
+        <p id="openai-saved" class="hint hidden"></p>
+        <label class="field">Modello
+          <select id="openai-model"></select>
+        </label>
+        <p class="hint">La chiave si crea su platform.openai.com (<i>API keys</i>) e resta sul tuo PC. Con OpenAI la ricerca
+          sul web non c'è (per ora): tutto il resto funziona.</p>
+      </div>
+
+      <div id="p-local" class="hidden">
+        <h2>Server del modello</h2>
+        <div class="row">
+          <input id="local-url" type="text" autocomplete="off" spellcheck="false" placeholder="http://localhost:11434/v1">
+          <button id="btn-local-find" type="button">Cerca</button>
+        </div>
+        <p id="local-status" class="status"></p>
+        <label class="field">Modello
+          <select id="local-model"></select>
+        </label>
+        <div class="row">
+          <button id="btn-local-test" type="button">Prova il modello</button>
+          <span id="local-test" class="status"></span>
+        </div>
+        <p class="hint">Serve un programma che fa girare il modello: <b>Ollama</b> (ollama.com) oppure <b>LM Studio</b>
+          (lmstudio.ai, avvia il server nella scheda <i>Developer</i>). Cerca li trova da solo sulle porte standard.</p>
+        <p class="hint">Scegli un modello che sa usare gli strumenti (es. Qwen, Llama 3.1 o successivi, Mistral), altrimenti
+          non può agire sul PC: «Prova il modello» lo verifica. Senza una scheda video dedicata i modelli sono lenti; imposta
+          una lunghezza del contesto di almeno 16 000 token. Niente ricerca web.</p>
+      </div>
     </section>
 
     <!-- 2: avatar, voce, nome -->

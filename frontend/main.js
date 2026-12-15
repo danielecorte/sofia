@@ -102,7 +102,7 @@ function stopBackend() {
   });
 }
 
-// Esegue un comando della procedura guidata (profile, setup, verify-key) passando `input` su stdin
+// Esegue un comando della procedura guidata (profile, setup, verify-key, list-models…) passando `input` su stdin
 // (la chiave non va mai sulla riga di comando). onLine riceve ogni riga di stdout.
 function runBackendTool(args, input, onLine) {
   return new Promise((resolve, reject) => {
@@ -422,7 +422,22 @@ setupHandle('setup:verify-ha', async (_e, opts) => {
   return JSON.parse(await runBackendTool(['verify-ha'], JSON.stringify(req)));
 });
 
-setupHandle('setup:open-keys-page', () => shell.openExternal('https://platform.claude.com/settings/keys'));
+// Cervello: elenco dei modelli (OpenAI o server locale) e prova di un modello. Chiavi sempre su stdin.
+const PROVIDERS = ['claude', 'openai', 'local'];
+const brainRequest = (opts) => ({
+  provider: PROVIDERS.includes(opts?.provider) ? opts.provider : '',
+  key: String(opts?.key || ''),
+  url: String(opts?.url || ''),
+  model: String(opts?.model || ''),
+});
+setupHandle('setup:list-models', async (_e, opts) => JSON.parse(await runBackendTool(['list-models'], JSON.stringify(brainRequest(opts)))));
+setupHandle('setup:test-model', async (_e, opts) => JSON.parse(await runBackendTool(['test-model'], JSON.stringify(brainRequest(opts)))));
+
+const KEYS_PAGES = {
+  claude: 'https://platform.claude.com/settings/keys',
+  openai: 'https://platform.openai.com/api-keys',
+};
+setupHandle('setup:open-keys-page', (_e, provider) => shell.openExternal(KEYS_PAGES[provider] || KEYS_PAGES.claude));
 
 setupHandle('setup:run', async (e, opts) => {
   const req = {
@@ -432,6 +447,11 @@ setupHandle('setup:run', async (e, opts) => {
     voice: String(opts.voice || ''),
   };
   if (typeof opts.key === 'string') req.key = opts.key; // assente = mantieni la chiave salvata
+  const brain = opts.brain;
+  if (brain && typeof brain === 'object' && PROVIDERS.includes(brain.provider)) {
+    req.brain = { provider: brain.provider, model: String(brain.model || ''), url: String(brain.url || '') };
+    if (typeof brain.key === 'string') req.brain.key = brain.key; // assente = mantieni la chiave di OpenAI
+  }
   const ha = opts.homeAssistant;
   if (ha && typeof ha === 'object') {
     req.home_assistant = { enabled: !!ha.enabled, url: String(ha.url || '') };

@@ -1,4 +1,4 @@
-"""Azioni sul PC che Claude può richiedere (tool use).
+"""Azioni sul PC che il cervello (Claude, OpenAI o un modello locale) può richiedere (tool use).
 
 Ogni tool ha: schema JSON, funzione Python, e un flag `confirm` per le azioni
 che richiedono una conferma esplicita dell'utente (a voce o col pulsante).

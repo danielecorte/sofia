@@ -1,13 +1,17 @@
-// Procedura guidata: primo avvio (benvenuto, chiave, avatar, opzioni) e Impostazioni.
+// Procedura guidata: primo avvio (benvenuto, cervello, avatar, opzioni) e Impostazioni.
 const $ = (id) => document.getElementById(id);
 const NAME_RE = /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' -]{0,19}$/;
 const VOICE_LABEL = { female: 'Sara (femminile)', male: 'Nicola (maschile)' };
+const PROVIDER_LABEL = { claude: 'Claude', openai: 'OpenAI', local: 'Modello locale' };
 
 let info = null;
 let pages = [];
 let index = 0;
 let customModel = '';
 let running = false;
+let openaiLoaded = false;
+let localSearched = false;
+let testedLocal = ''; // "url|modello" provato con successo
 
 const sections = Object.fromEntries([...document.querySelectorAll('section')].map((s) => [s.dataset.page, s]));
 const radio = (name) => document.querySelector(`input[name=${name}]:checked`)?.value;
@@ -39,8 +43,8 @@ function show() {
 }
 
 const enter = {
-  key() {
-    $('key').focus();
+  brain() {
+    refreshBrain();
   },
   avatar() {
     refreshAvatar();
@@ -50,9 +54,7 @@ const enter = {
     $('autostart-hint').textContent = `${name} si avvierà automaticamente quando accedi al computer.`;
     const av = radio('avatar');
     const avatar = av === 'custom' ? customModel.split(/[\\/]/).pop() : `${av === 'male' ? 'Maschio' : 'Femmina'} (${info.avatars[av].model})`;
-    const key = $('key').value.trim();
-    const keyText = key ? '…' + key.slice(-4) : info.has_key ? `quella salvata (${info.key_hint})` : 'nessuna (accesso con ant auth login)';
-    const rows = [['Nome', name], ['Avatar', avatar], ['Voce', VOICE_LABEL[voice()]], ['API key', keyText]];
+    const rows = [['Nome', name], ['Avatar', avatar], ['Voce', VOICE_LABEL[voice()]], ['Cervello', brainSummary()]];
     rows.push(['Home Assistant', $('ha-enabled').checked ? $('ha-url').value.trim() || '(indirizzo mancante)' : 'no']);
     rows.push(['Dati', info.dataDir]);
     $('summary').replaceChildren(...rows.flatMap(([k, v]) => {
@@ -77,7 +79,10 @@ const enter = {
 };
 
 const validate = {
-  key() {
+  brain() {
+    const p = provider();
+    if (p === 'openai') return validateOpenai();
+    if (p === 'local') return validateLocal();
     const key = $('key').value.trim();
     $('key').value = key;
     if (!key) {
@@ -150,7 +155,7 @@ $('btn-cancel').addEventListener('click', () => {
 // ------------------------------------------------------------------ chiave
 
 $('key-show').addEventListener('change', () => { $('key').type = $('key-show').checked ? 'text' : 'password'; });
-$('btn-keys').addEventListener('click', () => window.setup.openKeysPage());
+$('btn-keys').addEventListener('click', () => window.setup.openKeysPage('claude'));
 $('btn-verify').addEventListener('click', async () => {
   const key = $('key').value.trim();
   if (!key && !info.has_key) return setStatus($('key-status'), 'Inserisci prima la chiave.', false);
@@ -165,6 +170,128 @@ $('btn-verify').addEventListener('click', async () => {
     $('btn-verify').disabled = false;
   }
 });
+
+// ------------------------------------------------------------------ cervello: OpenAI e modello locale
+
+const provider = () => radio('provider') || 'claude';
+const errText = (e) => String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+function brainSummary() {
+  const p = provider();
+  if (p === 'openai') return `OpenAI · ${$('openai-model').value || '(nessun modello)'}`;
+  if (p === 'local') return `Locale · ${$('local-model').value || '(nessun modello)'} · ${$('local-url').value.trim()}`;
+  const key = $('key').value.trim();
+  return 'Claude · ' + (key ? 'chiave …' + key.slice(-4) : info.has_key ? `chiave salvata (${info.key_hint})` : 'accesso con ant auth login');
+}
+
+function fillSelect(el, models, preferred) {
+  const keep = preferred || el.value;
+  el.replaceChildren(...models.map((m) => Object.assign(document.createElement('option'), { value: m, textContent: m })));
+  if (models.includes(keep)) el.value = keep;
+}
+
+function refreshBrain() {
+  const p = provider();
+  for (const name of ['claude', 'openai', 'local']) $(`p-${name}`).classList.toggle('hidden', name !== p);
+  if (p === 'openai' && !openaiLoaded && ($('openai-key').value.trim() || info.has_openai_key)) loadOpenai();
+  if (p === 'local' && !localSearched) findLocal();
+}
+document.querySelectorAll('input[name=provider]').forEach((r) => r.addEventListener('change', refreshBrain));
+
+async function loadOpenai() {
+  const key = $('openai-key').value.trim();
+  if (!key && !info.has_openai_key) return setStatus($('openai-status'), 'Inserisci prima la chiave.', false);
+  setStatus($('openai-status'), 'Verifico e carico i modelli…');
+  $('btn-openai-load').disabled = true;
+  try {
+    const r = await window.setup.listModels({ provider: 'openai', key }); // vuota = quella salvata
+    setStatus($('openai-status'), r.message, r.ok);
+    if (r.ok) {
+      fillSelect($('openai-model'), r.models, $('openai-model').value || info.openai_model);
+      openaiLoaded = true;
+    }
+  } catch (e) {
+    setStatus($('openai-status'), `Verifica non riuscita: ${errText(e)}`, false);
+  } finally {
+    $('btn-openai-load').disabled = false;
+  }
+}
+
+async function findLocal() {
+  localSearched = true;
+  setStatus($('local-status'), 'Cerco il server…');
+  setStatus($('local-test'), '');
+  $('btn-local-find').disabled = true;
+  try {
+    const r = await window.setup.listModels({ provider: 'local', url: $('local-url').value.trim() });
+    setStatus($('local-status'), r.message, r.ok);
+    if (r.url) $('local-url').value = r.url;
+    if (r.ok) fillSelect($('local-model'), r.models, $('local-model').value || info.local_model);
+  } catch (e) {
+    setStatus($('local-status'), `Ricerca non riuscita: ${errText(e)}`, false);
+  } finally {
+    $('btn-local-find').disabled = false;
+  }
+}
+
+async function testLocal() {
+  const model = $('local-model').value;
+  const url = $('local-url').value.trim();
+  if (!model) return setStatus($('local-test'), 'Scegli prima un modello.', false);
+  setStatus($('local-test'), 'Provo il modello… (la prima volta può volerci qualche minuto: lo carica in memoria)');
+  $('btn-local-test').disabled = true;
+  $('btn-next').disabled = true;
+  try {
+    const r = await window.setup.testModel({ provider: 'local', model, url });
+    setStatus($('local-test'), r.message, r.ok);
+    testedLocal = r.ok ? `${url}|${model}` : '';
+  } catch (e) {
+    setStatus($('local-test'), `Prova non riuscita: ${errText(e)}`, false);
+  } finally {
+    $('btn-local-test').disabled = false;
+    $('btn-next').disabled = false;
+  }
+}
+
+function validateOpenai() {
+  $('openai-key').value = $('openai-key').value.trim();
+  const key = $('openai-key').value;
+  if (!key && !info.has_openai_key) {
+    alert('Inserisci la API key di OpenAI.');
+    $('openai-key').focus();
+    return false;
+  }
+  if (key && !/^sk-\S{16,}$/.test(key)) {
+    if (!confirm('La chiave non sembra una API key di OpenAI (di solito inizia con «sk-»).\n\nUsarla comunque?')) return false;
+  }
+  if (!$('openai-model').value) {
+    alert('Premi «Verifica e carica i modelli» e scegli un modello.');
+    return false;
+  }
+  return true;
+}
+
+function validateLocal() {
+  const url = $('local-url').value.trim();
+  const model = $('local-model').value;
+  if (!url || !model) {
+    alert('Premi «Cerca» per trovare il server e scegli un modello.');
+    return false;
+  }
+  const unchanged = info.provider === 'local' && model === info.local_model && url === info.local_url;
+  if (!unchanged && testedLocal !== `${url}|${model}`) {
+    return confirm('Non hai ancora provato questo modello: se non sa usare gli strumenti, l\'assistente non potrà agire sul PC.\n\nContinuare comunque?');
+  }
+  return true;
+}
+
+$('openai-key-show').addEventListener('change', () => { $('openai-key').type = $('openai-key-show').checked ? 'text' : 'password'; });
+$('btn-openai-keys').addEventListener('click', () => window.setup.openKeysPage('openai'));
+$('btn-openai-load').addEventListener('click', loadOpenai);
+$('openai-key').addEventListener('change', () => { openaiLoaded = false; });
+$('btn-local-find').addEventListener('click', findLocal);
+$('btn-local-test').addEventListener('click', testLocal);
+$('local-model').addEventListener('change', () => setStatus($('local-test'), ''));
 
 // ------------------------------------------------------------------ avatar
 
@@ -265,8 +392,20 @@ async function runSetup() {
     voice: voice(),
     autostart: $('autostart').checked,
   };
-  if (key) opts.key = key;
-  else if (!info.has_key) opts.key = '';
+  const p = provider();
+  if (p === 'claude') {
+    if (key) opts.key = key;
+    else if (!info.has_key) opts.key = '';
+  }
+  opts.brain = { provider: p };
+  if (p === 'openai') {
+    opts.brain.model = $('openai-model').value;
+    const okey = $('openai-key').value.trim();
+    if (okey) opts.brain.key = okey; // assente = mantieni quella salvata
+  } else if (p === 'local') {
+    opts.brain.model = $('local-model').value;
+    opts.brain.url = $('local-url').value.trim();
+  }
   opts.homeAssistant = { enabled: $('ha-enabled').checked, url: normalizeHaUrl($('ha-url').value) };
   const haToken = $('ha-token').value.trim();
   if (haToken) opts.homeAssistant.token = haToken;
@@ -280,9 +419,9 @@ async function runSetup() {
   if (ok && lastResult?.event === 'done') {
     $('bar').value = $('bar').max;
     const k = lastResult.key || {};
-    setStatus($('done-key'), `API key: ${k.message || ''}`, k.ok);
+    setStatus($('done-key'), `${PROVIDER_LABEL[provider()]}: ${k.message || ''}`, k.ok);
     const notes = [...(lastResult.notes || [])];
-    if (k.ok === false) notes.push("Puoi correggere la chiave dopo: tasto destro sull'avatar → Impostazioni…");
+    if (k.ok === false) notes.push("Puoi correggere il cervello dopo: tasto destro sull'avatar → Impostazioni…");
     const ha = lastResult.home_assistant;
     if (ha) {
       notes.unshift(`Home Assistant: ${ha.message}`);
@@ -310,8 +449,8 @@ async function runSetup() {
     return;
   }
   pages = info.mode === 'first-run'
-    ? ['welcome', 'key', 'avatar', 'options', 'progress', 'done']
-    : ['key', 'avatar', 'options', 'progress', 'done'];
+    ? ['welcome', 'brain', 'avatar', 'options', 'progress', 'done']
+    : ['brain', 'avatar', 'options', 'progress', 'done'];
   $('name').value = info.name || 'Sofia';
   $('model-female').textContent = info.avatars.female.model;
   $('model-male').textContent = info.avatars.male.model;
@@ -327,6 +466,15 @@ async function runSetup() {
     $('ha-token').placeholder = `token salvato ${info.ha_token_hint}`;
   }
   refreshHa();
+  setRadio('provider', info.provider || 'claude');
+  $('local-url').value = info.local_url || '';
+  if (info.openai_model) fillSelect($('openai-model'), [info.openai_model]);
+  if (info.local_model) fillSelect($('local-model'), [info.local_model]);
+  if (info.has_openai_key) {
+    $('openai-saved').textContent = `C'è già una chiave salvata (${info.openai_key_hint}): lascia vuoto per tenerla.`;
+    $('openai-saved').classList.remove('hidden');
+    $('openai-key').placeholder = `chiave salvata ${info.openai_key_hint}`;
+  }
   if (info.has_key) {
     $('key-saved').textContent = `C'è già una chiave salvata (${info.key_hint}): lascia vuoto per tenerla.`;
     $('key-saved').classList.remove('hidden');

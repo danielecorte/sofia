@@ -1,4 +1,5 @@
 anthropic>=2.20
+openai>=2.0                # cervello OpenAI o modello locale (Ollama, LM Studio)
 faster-whisper>=1.2
 piper-tts>=1.9
 kokoro-onnx>=0.6

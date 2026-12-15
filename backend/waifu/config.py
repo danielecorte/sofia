@@ -50,7 +50,16 @@ DEFAULTS: dict[str, Any] = {
         "kokoro_lang": "it",
         "kokoro_threads": 4,
     },
-    "llm": {"model": "claude-opus-5-5", "effort": "low", "max_tokens": 32000, "web_search": True},
+    "llm": {
+        "provider": "claude",  # claude | openai | local
+        "model": "claude-opus-5-5",
+        "effort": "low",
+        "max_tokens": 32000,
+        "web_search": True,
+        "openai_model": "",
+        "local_url": "http://localhost:11434/v1",
+        "local_model": "",
+    },
     "server": {"host": "127.0.0.1", "port": 8765},
     "tools": {
         "power": True,
@@ -96,7 +105,7 @@ def resolve_path(p: str) -> Path:
 
 
 def load_env_file() -> None:
-    """Carica le variabili dal file .env del progetto (es. ANTHROPIC_API_KEY),
+    """Carica le variabili dal file .env del progetto (es. ANTHROPIC_API_KEY, OPENAI_API_KEY),
     senza sovrascrivere quelle già impostate nell'ambiente."""
     env_file = ENV_FILE
     if not env_file.exists():
