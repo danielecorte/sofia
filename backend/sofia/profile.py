@@ -429,6 +429,28 @@ def apply_home_assistant(enabled: bool, url: str, token: str | None) -> None:
         write_env(ha_token_env(text), token.strip())
 
 
+# =========================================================== rete di sofIA
+
+NETWORK_SECTION = (
+    "  enabled: false\n"
+    '  device_name: ""              # come si chiama questa sofIA per le altre (vuoto = nome del computer)\n'
+    "  port: 8766\n"
+)
+
+
+def apply_network(enabled: bool, device_name: str, code: str | None) -> None:
+    """Rete di sofIA in config.yaml; il codice della casa va nel file .env."""
+    from .network import KEY_ENV
+
+    text = ensure_section(config_text(), "network", NETWORK_SECTION)
+    text = set_scalar(text, "network", "enabled", "true" if enabled else "false")
+    text = set_scalar(text, "network", "device_name", _yaml_str(" ".join(device_name.split())[:40]), after="enabled")
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(text, encoding="utf-8")
+    if code is not None:
+        write_env(KEY_ENV, code.strip().upper())
+
+
 def verify_home_assistant(url: str, token: str) -> tuple[bool, str]:
     from .homeassistant import HomeAssistant, normalize_url, valid_url
 
@@ -548,6 +570,12 @@ def install_model(src: Path, log: Log) -> Path:
     return dest
 
 
+def _calendar_sources() -> list[dict]:
+    from .calendars import load_sources
+
+    return load_sources()
+
+
 def read_profile() -> dict:
     """Le scelte attuali, per precompilare la procedura guidata (la chiave non esce mai intera)."""
     text = config_text()
@@ -577,6 +605,11 @@ def read_profile() -> dict:
         "ha_url": get_scalar(text, "home_assistant", "url") or "",
         "has_ha_token": bool(ha_token),
         "ha_token_hint": ("…" + ha_token[-4:]) if ha_token else "",
+        "calendars": _calendar_sources(),
+        "network_enabled": (get_scalar(text, "network", "enabled") or "").lower() == "true",
+        "network_name": get_scalar(text, "network", "device_name") or "",
+        "network_code": read_env("SOFIA_NETWORK_KEY"),
+        "hostname": __import__("socket").gethostname(),
         "avatars": {k: {"label": a["label"], "model": a["model"]} for k, a in AVATARS.items()},
         "voices": {k: v["label"] for k, v in VOICES.items()},
     }

@@ -71,6 +71,17 @@ def cmd_setup() -> int:
         if brain["provider"] != "claude" and not str(brain.get("model") or "").strip():
             emit("error", message="Scegli il modello da usare.")
             return 1
+    cals = req.get("calendars")
+    if cals is not None:
+        from . import calendars
+
+        if not isinstance(cals, list) or not all(isinstance(c, dict) for c in cals):
+            emit("error", message="Calendari non validi.")
+            return 1
+        for c in cals:
+            if not calendars.valid_url(str(c.get("url", ""))):
+                emit("error", message=f"Indirizzo del calendario «{c.get('name', '')}» non valido (deve iniziare con https://).")
+                return 1
     if ha and ha.get("enabled"):
         from .homeassistant import normalize_url, valid_url
 
@@ -92,6 +103,17 @@ def cmd_setup() -> int:
         steps.append(("Imposto il cervello", lambda: profile.apply_brain(
             brain["provider"], str(brain.get("model") or "").strip(), str(brain.get("url") or ""),
             None if bkey is None else str(bkey))))
+    if cals is not None:
+        steps.append(("Salvo i calendari", lambda: calendars.save_sources(cals)))
+    net = req.get("network")
+    if isinstance(net, dict):
+        code = net.get("code")
+        if net.get("enabled") and not str(code or "").strip():
+            from .network import new_code
+
+            code = new_code()
+        steps.append(("Configuro la rete di sofIA", lambda: profile.apply_network(
+            bool(net.get("enabled")), str(net.get("name") or ""), None if code is None else str(code))))
     if ha is not None:
         token = ha.get("token")
         steps.append(("Configuro Home Assistant", lambda: profile.apply_home_assistant(
@@ -175,7 +197,8 @@ def cmd_selftest() -> int:
 
     results, ok = {}, True
     for mod in ("numpy", "sounddevice", "ctranslate2", "faster_whisper", "onnxruntime", "kokoro_onnx",
-                "piper", "anthropic", "openai", "websockets", "yaml", "psutil", "pptx", "docx", "markdown"):
+                "piper", "anthropic", "openai", "websockets", "yaml", "psutil", "pptx", "docx", "markdown",
+                "icalendar", "recurring_ical_events"):
         try:
             importlib.import_module(mod)
             results[mod] = "ok"

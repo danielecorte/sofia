@@ -82,6 +82,11 @@ DEFAULTS: dict[str, Any] = {
         "password_env": "SOFIA_EMAIL_PASSWORD",
         "mailbox": "INBOX",
     },
+    "network": {
+        "enabled": False,
+        "device_name": "",
+        "port": 8766,
+    },
     "home_assistant": {
         "url": "",
         "token_env": "HOME_ASSISTANT_TOKEN",

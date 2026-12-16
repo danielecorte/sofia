@@ -8,6 +8,8 @@ numpy
 websockets>=13
 pyyaml
 psutil
+icalendar>=6.0                # calendari (indirizzi iCal): letture programmate degli impegni
+recurring-ical-events>=3.0
 pycaw>=20240316; sys_platform == "win32"   # musica in corso su Windows: l'avatar balla
 # Cartella di lavoro: presentazioni, documenti Word, Markdown -> HTML/PDF
 python-pptx>=1.0

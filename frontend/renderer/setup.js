@@ -56,6 +56,9 @@ const enter = {
     const avatar = av === 'custom' ? customModel.split(/[\\/]/).pop() : `${av === 'male' ? 'Maschio' : 'Femmina'} (${info.avatars[av].model})`;
     const rows = [['Nome', name], ['Avatar', avatar], ['Voce', VOICE_LABEL[voice()]], ['Cervello', brainSummary()]];
     rows.push(['Home Assistant', $('ha-enabled').checked ? $('ha-url').value.trim() || '(indirizzo mancante)' : 'no']);
+    const cals = calendarList();
+    rows.push(['Calendari', cals.length ? cals.map((c) => c.name).join(', ') : 'nessuno']);
+    rows.push(['Rete di sofIA', $('net-enabled').checked ? `sì, come «${$('net-name').value.trim() || info.hostname}»` : 'no']);
     rows.push(['Dati', info.dataDir]);
     $('summary').replaceChildren(...rows.flatMap(([k, v]) => {
       const dt = document.createElement('dt');
@@ -109,6 +112,7 @@ const validate = {
     return true;
   },
   options() {
+    if (!checkCalendars()) return false;
     if (!$('ha-enabled').checked) return true;
     const url = normalizeHaUrl($('ha-url').value);
     $('ha-url').value = url;
@@ -406,6 +410,8 @@ async function runSetup() {
     opts.brain.model = $('local-model').value;
     opts.brain.url = $('local-url').value.trim();
   }
+  opts.calendars = calendarList();
+  opts.network = { enabled: $('net-enabled').checked, name: $('net-name').value.trim(), code: $('net-code').value.trim() };
   opts.homeAssistant = { enabled: $('ha-enabled').checked, url: normalizeHaUrl($('ha-url').value) };
   const haToken = $('ha-token').value.trim();
   if (haToken) opts.homeAssistant.token = haToken;
@@ -439,6 +445,68 @@ async function runSetup() {
   $('btn-next').textContent = 'Riprova';
 }
 
+// ------------------------------------------------------------------ calendari
+
+function addCalendarRow(name = '', url = '') {
+  const row = document.createElement('div');
+  row.className = 'row cal-row';
+  const n = document.createElement('input');
+  n.type = 'text';
+  n.placeholder = 'Di chi (es. Mario)';
+  n.className = 'cal-name';
+  n.value = name;
+  const u = document.createElement('input');
+  u.type = 'password'; // è un indirizzo segreto
+  u.placeholder = 'https://calendar.google.com/calendar/ical/…/basic.ics';
+  u.className = 'cal-url';
+  u.spellcheck = false;
+  u.autocomplete = 'off';
+  u.value = url;
+  u.addEventListener('focus', () => (u.type = 'text'));
+  u.addEventListener('blur', () => (u.type = 'password'));
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.textContent = '✕';
+  del.title = 'Togli';
+  del.addEventListener('click', () => row.remove());
+  row.append(n, u, del);
+  $('cal-rows').appendChild(row);
+  return n;
+}
+
+function calendarList() {
+  return [...document.querySelectorAll('.cal-row')]
+    .map((r) => ({ name: r.querySelector('.cal-name').value.trim(), url: r.querySelector('.cal-url').value.trim() }))
+    .filter((c) => c.url);
+}
+
+function checkCalendars() {
+  const bad = calendarList().find((c) => !/^(https?|webcal):\/\/\S+$/i.test(c.url) || !c.name);
+  $('cal-error').textContent = bad ? `Calendario «${bad.name || bad.url}»: servono il nome e un indirizzo che inizia con https://` : '';
+  $('cal-error').classList.toggle('hidden', !bad);
+  return !bad;
+}
+
+$('btn-cal-add').addEventListener('click', () => addCalendarRow().focus());
+
+// ------------------------------------------------------------------ rete di sofIA
+
+function newNetworkCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const r = crypto.getRandomValues(new Uint32Array(12));
+  const chars = [...r].map((n) => alphabet[n % alphabet.length]).join('');
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8)}`;
+}
+
+$('net-enabled').addEventListener('change', () => {
+  $('net-fields').classList.toggle('hidden', !$('net-enabled').checked);
+  if ($('net-enabled').checked && !$('net-code').value) $('net-code').value = newNetworkCode();
+});
+$('btn-net-new').addEventListener('click', () => {
+  if ($('net-code').value && !confirm('Con un nuovo codice le altre sofIA non vedranno più questa finché non lo scrivi anche lì. Continuo?')) return;
+  $('net-code').value = newNetworkCode();
+});
+
 // ------------------------------------------------------------------ avvio
 
 (async () => {
@@ -466,6 +534,12 @@ async function runSetup() {
     $('ha-token').placeholder = `token salvato ${info.ha_token_hint}`;
   }
   refreshHa();
+  for (const c of info.calendars || []) addCalendarRow(c.name, c.url);
+  $('net-enabled').checked = !!info.network_enabled;
+  $('net-name').value = info.network_name || '';
+  $('net-name').placeholder = info.hostname || '';
+  $('net-code').value = info.network_code || '';
+  $('net-fields').classList.toggle('hidden', !$('net-enabled').checked);
   setRadio('provider', info.provider || 'claude');
   $('local-url').value = info.local_url || '';
   if (info.openai_model) fillSelect($('openai-model'), [info.openai_model]);

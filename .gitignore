@@ -6,6 +6,8 @@ frontend/models/*.bak
 config.yaml
 .env
 workspace.json
+calendari.json
+agenda.json
 __pycache__/
 backend/dist/
 backend/build/

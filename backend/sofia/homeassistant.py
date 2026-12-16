@@ -164,6 +164,17 @@ class HomeAssistant:
         return f"Fatto: {domain}.{service}. Stato ora: {summary}"
 
 
+def from_config(cfg: dict) -> "HomeAssistant | None":
+    """Il client dalla configurazione (indirizzo in config.yaml, token nell'ambiente o in .env), o None."""
+    import os
+
+    c = cfg.get("home_assistant") or {}
+    token = os.environ.get(c.get("token_env") or "HOME_ASSISTANT_TOKEN", "")
+    if not c.get("url") or not token:
+        return None
+    return HomeAssistant(c["url"], token, verify_ssl=c.get("verify_ssl", True))
+
+
 def needs_confirmation(args: dict) -> str | None:
     domain = str(args.get("domain", "")).strip().lower()
     if domain in SAFE_DOMAINS or not domain.replace("_", "").isalnum():  # nomi non validi: rifiutati dopo

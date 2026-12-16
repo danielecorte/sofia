@@ -153,6 +153,33 @@
           Serrature, allarmi e tapparelle chiedono sempre conferma prima di agire.</p>
       </div>
 
+      <h2>Calendari <span class="hint">(facoltativo)</span></h2>
+      <p class="hint">Per chiederle gli impegni («cosa ho domani?», «cosa fa Mario sabato?») e farglieli leggere a un
+        orario («ogni mattina alle 8 leggimi gli impegni»). Un calendario per persona. Su Google Calendar dal computer:
+        <i>Impostazioni</i> → il calendario a sinistra → <i>Indirizzo segreto in formato iCal</i>. È segreto: chi lo ha
+        può leggere il calendario, e resta sul tuo PC.</p>
+      <div id="cal-rows"></div>
+      <div class="row"><button id="btn-cal-add" type="button">＋ Aggiungi un calendario</button></div>
+      <p id="cal-error" class="hint error hidden"></p>
+
+      <h2>Rete di sofIA <span class="hint">(facoltativo)</span></h2>
+      <label class="check"><input id="net-enabled" type="checkbox"> Parla con le altre sofIA di casa (gli altri PC)</label>
+      <p class="hint">Si scambiano i documenti che creano (es. un PDF chiesto a un PC si apre anche sull'altro) e si mandano
+        messaggi. Devono essere nella stessa rete di casa e avere lo stesso codice.</p>
+      <div id="net-fields" class="hidden">
+        <label class="field">Nome di questa sofIA per le altre
+          <input id="net-name" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">Codice della casa
+          <span class="row">
+            <input id="net-code" type="text" autocomplete="off" spellcheck="false" placeholder="se lo lasci vuoto si crea da solo">
+            <button id="btn-net-new" type="button">Nuovo codice</button>
+          </span>
+        </label>
+        <p class="hint">Scrivi lo stesso codice nella configurazione delle altre sofIA.
+          Chi non lo conosce non le vede. Windows al primo avvio chiede se sofIA può usare la rete: consenti le reti private.</p>
+      </div>
+
       <h2>Riepilogo</h2>
       <dl id="summary"></dl>
     </section>

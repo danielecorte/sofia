@@ -454,6 +454,12 @@ setupHandle('setup:run', async (e, opts) => {
     req.brain = { provider: brain.provider, model: String(brain.model || ''), url: String(brain.url || '') };
     if (typeof brain.key === 'string') req.brain.key = brain.key; // assente = mantieni la chiave di OpenAI
   }
+  if (opts.network && typeof opts.network === 'object') {
+    req.network = { enabled: !!opts.network.enabled, name: String(opts.network.name || ''), code: String(opts.network.code || '') };
+  }
+  if (Array.isArray(opts.calendars)) {
+    req.calendars = opts.calendars.slice(0, 20).map((c) => ({ name: String(c?.name || ''), url: String(c?.url || '') }));
+  }
   const ha = opts.homeAssistant;
   if (ha && typeof ha === 'object') {
     req.home_assistant = { enabled: !!ha.enabled, url: String(ha.url || '') };

@@ -73,6 +73,7 @@ tools:
   open_apps: true
   media: true                  # volume e play/pausa
   timers: true
+  calendar: true               # calendari (procedura guidata → Calendari) e letture programmate degli impegni
   email: false                 # attiva dopo aver compilato la sezione email
   home_assistant: false        # comanda la casa: compila la sezione home_assistant (o usa la procedura guidata)
   workspace: true              # lavora nella cartella che trascini sulla finestra (file, codice, documenti, presentazioni)
@@ -91,6 +92,13 @@ email:
   username: "tuo.indirizzo@gmail.com"
   password_env: "SOFIA_EMAIL_PASSWORD"   # la password (per Gmail: "password per le app") sta in questa variabile d'ambiente
   mailbox: "INBOX"
+
+network:
+  # Rete di sofIA: le sofIA di casa (PC, tablet) si trovano, si scambiano i documenti che creano e si mandano
+  # messaggi. Tutte con lo stesso codice della casa (nel file .env, SOFIA_NETWORK_KEY). Porte 8766 (TCP) e 8767 (UDP).
+  enabled: false
+  device_name: ""              # come si chiama questa sofIA per le altre (vuoto = nome del computer)
+  port: 8766
 
 home_assistant:
   url: ""                      # es. "http://homeassistant.local:8123"

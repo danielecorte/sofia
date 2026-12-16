@@ -219,6 +219,34 @@ termostato a 20 gradi"*, *"attiva la scena cinema"*. Serrature, allarmi, tappare
 fuori dai dispositivi comuni (luci, prese, clima, media player, scene...) **chiedono conferma** prima
 di agire. Nomi e stati delle entità vengono mandati al cervello per rispondere.
 
+## Calendari e letture degli impegni
+
+Nella procedura guidata (*Opzioni → Calendari*) aggiungi un calendario per persona, con il suo indirizzo iCal.
+Su Google Calendar dal computer: *Impostazioni* → il calendario → *Indirizzo segreto in formato iCal*. Se usi
+Home Assistant, anche i suoi calendari sono letti. Gli indirizzi stanno in `calendari.json` nella cartella dei dati
+(sono segreti: chi li ha può leggere il calendario).
+
+- *"Cosa ho domani?"*, *"cosa fa Mario sabato?"*: legge gli impegni.
+- *"Ogni mattina alle 8 leggimi gli impegni di oggi"*, *"la sera alle 21 dimmi cosa ha Anna domani"*: all'orario
+  scelto li legge da sola (se non ce ne sono, sta zitta). *"Quali letture hai programmato?"*, *"cancella la seconda"*.
+- *"Avvisami 15 minuti prima di ogni impegno"*: *"Mario, tra 15 minuti: dentista"*.
+
+Le letture programmate stanno in `agenda.json`.
+
+## Rete di sofIA (più dispositivi)
+
+Le sofIA di casa (PC Windows o Linux) si trovano da sole nella stessa rete e si parlano. Si attiva nella
+procedura guidata (*Opzioni → Rete di sofIA*), con lo **stesso codice della casa** su tutte: chi non lo conosce
+non le vede.
+
+- I documenti che creano si copiano sugli altri dispositivi: *"pianificami in un PDF un giro a Venezia per
+  domenica"* a un PC, poi all'altro *"aprimi il PDF di Venezia"* (funziona anche se il primo nel frattempo è
+  spento, se l'altro l'ha già copiato).
+- *"Di' alla sofia dello studio che la cena è pronta"*: lo legge a voce l'altra.
+
+Usa le porte 8766 (TCP) e 8767 (UDP broadcast). Annunci e richieste sono firmati con il codice, ma non cifrati:
+pensato per la rete di casa. Le copie arrivano in `documenti_rete/` nella cartella dei dati.
+
 ## Configurazione (`config.yaml`)
 
 - `assistant.name` e `wake_word.words`: **il nome dell'assistente**. Scegli un nome italiano
