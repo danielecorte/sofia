@@ -321,3 +321,9 @@ frontend/
 
 Per avviare il backend da solo (utile per vedere i log): `cd backend && .venv/bin/python -m sofia`,
 poi l'avatar con `SOFIA_NO_BACKEND=1 ./avvia.sh`.
+
+## Licenza
+
+sofIA è di ProgettiSpicci ed è rilasciata con licenza **GNU GPL versione 3 o successiva** (file `LICENSE`):
+puoi usarla, studiarla, modificarla e ridistribuirla, purché chi la ridistribuisce dia anche il codice sorgente
+con la stessa licenza. Nessuna garanzia. Versione e termini anche dal menu dell'icona: *Informazioni su sofIA…*.

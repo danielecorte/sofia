@@ -5,7 +5,7 @@
 // - Dai sorgenti (git clone): `git pull` e poi l'installer dai sorgenti, che aggiorna le librerie.
 //
 // Le beta (versioni con "-", es. 0.2.0-beta.1) le riceve solo chi ha già una beta.
-const { app, dialog, shell, net } = require('electron');
+const { app, dialog, shell, net, BrowserWindow } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, execFile } = require('child_process');
@@ -96,6 +96,75 @@ async function failed(err) {
   });
 }
 
+// ---------------------------------------------------------------- finestra di avanzamento
+
+// Una finestrella sempre in primo piano con barra, percentuale, MB, velocità e tempo che manca.
+// Se la chiudi il download continua (lo stato resta anche nel suggerimento dell'icona nella tray).
+let progressWin = null;
+
+const PROGRESS_HTML = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>
+  body { margin: 0; padding: 18px 20px; font: 14px system-ui, sans-serif; color: #2b2330; background: #fbf6f9; user-select: none; }
+  h1 { font-size: 15px; margin: 0 0 12px; }
+  .bar { height: 10px; border-radius: 5px; background: #eadbe4; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: #e0457b; border-radius: 5px; transition: width .3s; }
+  .fill.indef { width: 30%; animation: indef 1.2s ease-in-out infinite; }
+  @keyframes indef { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+  .row { display: flex; justify-content: space-between; margin-top: 8px; color: #6b5d66; font-size: 13px; }
+  #pct { font-weight: 600; color: #2b2330; }
+</style></head><body>
+<h1 id="title">Aggiornamento di sofIA</h1>
+<div class="bar"><div id="fill" class="fill indef"></div></div>
+<div class="row"><span id="pct"></span><span id="detail">Mi collego…</span></div>
+</body></html>`;
+
+function mb(bytes) {
+  return (bytes / 1048576).toLocaleString('it-IT', { maximumFractionDigits: bytes < 10485760 ? 1 : 0 });
+}
+
+function eta(seconds) {
+  if (!isFinite(seconds) || seconds <= 0) return '';
+  if (seconds < 60) return `ancora ${Math.max(1, Math.round(seconds / 5) * 5)} s`;
+  const m = Math.round(seconds / 60);
+  return m === 1 ? 'ancora circa 1 minuto' : `ancora circa ${m} minuti`;
+}
+
+function showProgress(title) {
+  if (!progressWin || progressWin.isDestroyed()) {
+    progressWin = new BrowserWindow({
+      width: 420, height: 100, useContentSize: true, resizable: false, minimizable: true, maximizable: false, fullscreenable: false,
+      alwaysOnTop: true, show: false, title: 'Aggiornamento di sofIA', autoHideMenuBar: true,
+      backgroundColor: '#fbf6f9', webPreferences: { sandbox: true, contextIsolation: true, javascript: true },
+    });
+    progressWin.setMenu(null);
+    progressWin.on('closed', () => { progressWin = null; });
+    progressWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(PROGRESS_HTML));
+    progressWin.once('ready-to-show', () => progressWin?.show());
+  }
+  setProgress({ title });
+}
+
+// fields: { title, percent (0-100, assente = indefinita), detail, pct }
+function setProgress(fields) {
+  const w = progressWin;
+  if (!w || w.isDestroyed()) return;
+  const js = `(() => { const f = ${JSON.stringify(fields)}; const $ = (i) => document.getElementById(i);
+    if (f.title !== undefined) $('title').textContent = f.title;
+    if (f.detail !== undefined) $('detail').textContent = f.detail;
+    if (f.pct !== undefined) $('pct').textContent = f.pct;
+    if (f.percent !== undefined) { $('fill').classList.toggle('indef', f.percent === null); $('fill').style.width = f.percent === null ? '' : f.percent + '%'; }
+  })()`;
+  const run = () => !w.isDestroyed() && w.webContents.executeJavaScript(js).catch(() => {});
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', run);
+  else run();
+}
+
+function hideProgress() {
+  if (progressWin && !progressWin.isDestroyed()) progressWin.destroy();
+  progressWin = null;
+}
+
 // ---------------------------------------------------------------- app installata
 
 function packagedUpdater() {
@@ -115,17 +184,30 @@ function packagedUpdater() {
     if (choice !== 'update') return;
     busy = true;
     ctx.setStatus(`Scarico sofIA ${info.version}…`, 0);
+    showProgress(`Scarico sofIA ${info.version}`);
     updater.downloadUpdate().catch(async (e) => {
       busy = false;
       ctx.setStatus(null);
+      hideProgress();
       manualCheck = true; // l'utente ha chiesto di aggiornare: l'errore va mostrato
       await failed(e);
     });
   });
   updater.on('update-not-available', () => upToDate());
-  updater.on('download-progress', (p) => ctx.setStatus(`Scarico l'aggiornamento: ${Math.round(p.percent)}%`, p.percent / 100));
+  updater.on('download-progress', (p) => {
+    const pct = Math.floor(p.percent);
+    ctx.setStatus(`Scarico l'aggiornamento: ${pct}%`, p.percent / 100);
+    const speed = p.bytesPerSecond > 0 ? `${mb(p.bytesPerSecond)} MB/s` : '';
+    const left = p.bytesPerSecond > 0 ? eta((p.total - p.transferred) / p.bytesPerSecond) : '';
+    setProgress({
+      percent: Math.min(100, p.percent),
+      pct: `${pct}%`,
+      detail: [`${mb(p.transferred)} di ${mb(p.total)} MB`, speed, left].filter(Boolean).join(' · '),
+    });
+  });
   updater.on('update-downloaded', async (info) => {
     ctx.setStatus(null);
+    hideProgress(); // sta sempre in primo piano: coprirebbe la domanda qui sotto
     await message({
       type: 'info',
       title: 'sofIA',
@@ -134,6 +216,9 @@ function packagedUpdater() {
       buttons: ['Installa adesso'],
       noLink: true,
     });
+    showProgress(`Installo sofIA ${info.version}`);
+    setProgress({ detail: process.platform === 'linux' && !process.env.APPIMAGE
+      ? 'Ti verrà chiesta la password del computer…' : 'Chiudo sofIA e la riapro aggiornata…' });
     await ctx.beforeInstall(); // ferma il backend: su Windows i suoi file devono essere liberi
     setImmediate(() => updater.quitAndInstall(true, true)); // silenzioso, poi riapre l'app
   });
@@ -188,15 +273,19 @@ async function sourceUpdate(release) {
     return;
   }
   ctx.setStatus('Scarico i sorgenti aggiornati…', 2);
+  showProgress(`Scarico sofIA ${release.tag_name}`);
+  setProgress({ detail: 'Scarico i sorgenti (git pull)…' });
   try {
     await git(['pull', '--ff-only']);
   } catch (e) {
     ctx.setStatus(null);
+    hideProgress();
     manualCheck = true;
     await failed(e);
     return;
   }
   ctx.setStatus(null);
+  hideProgress();
   await message({
     type: 'info',
     title: 'sofIA',

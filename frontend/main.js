@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
-const { initUpdates, checkForUpdates } = require('./updates');
+const { initUpdates, checkForUpdates, RELEASES_PAGE } = require('./updates');
 
 const ROOT = path.resolve(__dirname, '..');
 // Variabili per lo sviluppo: SOFIA_*, oppure il nome storico WAIFU_*.
@@ -255,9 +255,68 @@ function buildMenu() {
     { label: 'Personalizza avatar…', click: openEditor },
     { label: 'Impostazioni…', click: () => openSetup(false) },
     { label: 'Controlla aggiornamenti…', click: () => checkForUpdates(true) },
+    { label: 'Informazioni su sofIA…', click: showAbout },
     { type: 'separator' },
     { label: 'Esci', click: () => { quitting = true; app.quit(); } },
   ]);
+}
+
+// ---------------------------------------------------------------- informazioni e licenza
+
+const AUTHOR = 'ProgettiSpicci';
+
+async function showAbout() {
+  const opts = {
+    type: 'info',
+    title: 'Informazioni su sofIA',
+    message: `sofIA ${app.getVersion()}`,
+    detail: `Assistente vocale con avatar 3D.\n\nAutore: ${AUTHOR}\n` +
+      'Rilasciata con licenza GNU GPL versione 3 o successiva: puoi usarla, studiarla, modificarla e ' +
+      'ridistribuirla, purché chi la ridistribuisce dia anche il codice sorgente con la stessa licenza. ' +
+      'Non c\'è alcuna garanzia.',
+    buttons: ['Leggi i termini di rilascio', 'Novità e versioni', 'Chiudi'],
+    defaultId: 2,
+    cancelId: 2,
+    noLink: true,
+  };
+  const parent = win && !win.isDestroyed() && win.isVisible() ? win : undefined;
+  const { response } = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+  if (response === 0) showLicense();
+  if (response === 1) shell.openExternal(RELEASES_PAGE);
+}
+
+let licenseWin = null;
+
+function licenseText() {
+  // Pacchetto: resources/LICENSE.txt; dai sorgenti: LICENSE nella cartella del progetto.
+  for (const p of [path.join(process.resourcesPath || '', 'LICENSE.txt'), path.join(ROOT, 'LICENSE')]) {
+    try { return fs.readFileSync(p, 'utf8'); } catch {}
+  }
+  return 'Licenza GNU GPL versione 3: https://www.gnu.org/licenses/gpl-3.0.html';
+}
+
+function showLicense() {
+  if (licenseWin && !licenseWin.isDestroyed()) { licenseWin.show(); licenseWin.focus(); return; }
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Termini di rilascio di sofIA</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; color: #2b2330; background: #fbf6f9; }
+  header { padding: 16px 22px; background: #e0457b; color: #fff; }
+  header h1 { margin: 0; font-size: 17px; } header p { margin: 4px 0 0; font-size: 13px; opacity: .9; }
+  pre { margin: 0; padding: 18px 22px; font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; user-select: text; }
+</style></head><body>
+<header><h1>sofIA ${esc(app.getVersion())} · ${AUTHOR}</h1>
+<p>Licenza GNU General Public License, versione 3 o successiva (testo ufficiale in inglese)</p></header>
+<pre>${esc(licenseText())}</pre></body></html>`;
+  licenseWin = new BrowserWindow({
+    width: 720, height: 640, title: 'Termini di rilascio di sofIA', autoHideMenuBar: true, backgroundColor: '#fbf6f9',
+    icon: trayIcon(), webPreferences: { sandbox: true, contextIsolation: true, javascript: false },
+  });
+  licenseWin.setMenu(null);
+  licenseWin.on('closed', () => { licenseWin = null; });
+  licenseWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
 
 function updateTray() {

@@ -21,7 +21,7 @@
   "productName": "sofIA",
   "homepage": "https://github.com/danielecorte/sofia",
   "author": {
-    "name": "danielecorte",
+    "name": "ProgettiSpicci",
     "email": "danielecorte@users.noreply.github.com"
   },
   "build": {
@@ -57,6 +57,10 @@
       {
         "from": "assets/icon-512.png",
         "to": "icon.png"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.txt"
       }
     ],
     "linux": {
@@ -100,5 +104,6 @@
       }
     ]
   },
-  "desktopName": "sofia.desktop"
+  "desktopName": "sofia.desktop",
+  "license": "GPL-3.0-or-later"
 }
