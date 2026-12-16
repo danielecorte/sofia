@@ -72,6 +72,7 @@ class Microphone:
         self._clip = [0, 0]
         self._clip_start = time.monotonic()
         self.clip_ratio = 0.0  # ultima finestra completa
+        self.taps: list[Callable[[np.ndarray], None]] = []  # altri ascoltatori (es. l'orecchio per la musica)
         self._stream = sd.RawInputStream(
             samplerate=SAMPLE_RATE,
             blocksize=FRAME_SAMPLES,
@@ -93,6 +94,8 @@ class Microphone:
             self._clip_start = now
         if not self.enabled:
             return
+        for tap in self.taps:
+            tap(a)
         try:
             self._q.put_nowait(bytes(indata))
         except queue.Full:

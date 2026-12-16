@@ -42,6 +42,9 @@ def main():
     load_env_file()
     cfg = load_config()
     bridge = Bridge(cfg["server"]["host"], int(cfg["server"]["port"]))
+    from .music import MusicEar, watch
+
+    ear = MusicEar()  # musica sentita dal microfono (stereo, TV): l'avatar balla a ritmo
 
     def start_assistant():
         from .assistant import Assistant
@@ -53,10 +56,12 @@ def main():
             bridge.send({"type": "error", "message": str(e)})
             return
         bridge.on_message = assistant.handle_message
+        assistant.mic.taps.append(ear.feed)
         assistant.run()
 
     threading.Thread(target=start_assistant, daemon=True, name="assistente").start()
     threading.Thread(target=_exit_with_parent, daemon=True, name="padre").start()
+    watch(bridge.send, lambda: bridge.state, ear)  # con la musica l'avatar balla
     try:
         asyncio.run(bridge.serve_forever())
     except KeyboardInterrupt:

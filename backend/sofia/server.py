@@ -16,11 +16,14 @@ class Bridge:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.on_message: Callable[[dict], None] = lambda msg: None
         self._last_state: dict | None = None
+        self._last_music: dict | None = None
 
     def send(self, msg: dict):
         """Thread-safe: può essere chiamato da qualsiasi thread."""
         if msg.get("type") == "state":
             self._last_state = msg
+        elif msg.get("type") == "music":
+            self._last_music = msg
         if self.loop is None:
             return
         data = json.dumps(msg)
@@ -37,6 +40,8 @@ class Bridge:
         print("[server] avatar collegato")
         if self._last_state:
             await ws.send(json.dumps(self._last_state))
+        if self._last_music:
+            await ws.send(json.dumps(self._last_music))
         try:
             async for raw in ws:
                 try:
@@ -48,6 +53,10 @@ class Bridge:
         finally:
             self.clients.discard(ws)
             print("[server] avatar scollegato")
+
+    @property
+    def state(self) -> str:
+        return (self._last_state or {}).get("state", "idle")
 
     async def serve_forever(self):
         self.loop = asyncio.get_running_loop()

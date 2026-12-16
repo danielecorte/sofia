@@ -84,6 +84,7 @@ async function loadVRM(buffer) {
   scene.add(vrm.scene);
   if (vrm.lookAt) vrm.lookAt.target = lookTarget;
   vrm.update(0);
+  measureLegs();
   frameCamera();
 }
 
@@ -183,6 +184,8 @@ function updateGesture(dt) {
     if (gesture.timer <= 0) nextGesture();
   } else if (state === 'thinking') {
     if (gesture.goal !== THINK) { gesture.goal = THINK; gesture.omega = 4.5; gesture.leanGoal = -0.6; }
+  } else if (dance.music && state === 'idle' && vrm) {
+    // updateDance sceglie le pose a tempo.
   } else if (gesture.goal.L !== REST || gesture.goal.R !== REST) {
     gesture.goal = { L: REST, R: REST }; gesture.omega = 4; gesture.leanGoal = 0; gesture.timer = 0.3;
   }
@@ -203,6 +206,82 @@ function updateGesture(dt) {
   }
   [beat.hand, beat.handVel] = spring(beat.hand, beat.handVel, 0, 12, dt);
   [beat.nod, beat.nodVel] = spring(beat.nod, beat.nodVel, 0, 10, dt);
+}
+
+// ------------------------------------------------------------------ ballo
+// Quando c'è musica (l'app nativa manda {type:'music', playing}) e sofIA non sta facendo altro, balla:
+// molleggia sulle ginocchia a tempo, ondeggia con i fianchi e cambia passo ogni 8 battute.
+const DANCE_BPM = 116;   // tempo medio della musica pop, quando non si conosce quello vero del brano
+const DANCE_MOVES = [
+  [{ L: pose({ lift: 0.55, open: 0.15, bend: 1.7, twist: 0.35, curl: 0.9 }), R: pose({ lift: 0.15, open: 0.1, bend: 1.2, twist: 0.3, curl: 0.9 }) },
+   { L: pose({ lift: 0.15, open: 0.1, bend: 1.2, twist: 0.3, curl: 0.9 }), R: pose({ lift: 0.55, open: 0.15, bend: 1.7, twist: 0.35, curl: 0.9 }) }],  // pugni alternati
+  [{ L: pose({ lift: 0.3, open: 2.7, bend: 0.5, twist: 0.1, curl: 0.15 }), R: pose({ lift: 0.3, open: 2.3, bend: 0.8, twist: 0.1, curl: 0.15 }) },
+   { L: pose({ lift: 0.3, open: 2.3, bend: 0.8, twist: 0.1, curl: 0.15 }), R: pose({ lift: 0.3, open: 2.7, bend: 0.5, twist: 0.1, curl: 0.15 }) }],  // braccia in alto
+  [{ L: pose({ lift: 0.75, open: 0.1, bend: 1.3, twist: 0.95, curl: 0.1 }), R: pose({ lift: 0.75, open: 0.1, bend: 1.3, twist: 0.95, curl: 0.1 }) },
+   { L: pose({ lift: 0.55, open: 0.3, bend: 1.3, twist: 0.35, curl: 0.1 }), R: pose({ lift: 0.55, open: 0.3, bend: 1.3, twist: 0.35, curl: 0.1 }) }],  // battimani
+  [{ L: pose({ lift: 0.1, open: 0.15, bend: 0.7, twist: 0.2, curl: 0.4, wrist: 0.3 }), R: pose({ lift: 0.1, open: 0.05, bend: 0.45, twist: 0.1, curl: 0.4 }) },
+   { L: pose({ lift: 0.1, open: 0.05, bend: 0.45, twist: 0.1, curl: 0.4 }), R: pose({ lift: 0.1, open: 0.15, bend: 0.7, twist: 0.2, curl: 0.4, wrist: 0.3 }) }],  // groove rilassato
+];
+// bpm e fase arrivano dal desktop quando il microfono sente la musica; altrimenti tempo fisso.
+const dance = { music: false, weight: 0, vel: 0, beat: 0, lastBeat: -1, move: 3, bpm: DANCE_BPM, phaseErr: 0 };
+
+function syncDance(msg) {
+  dance.music = !!msg.playing;
+  if (!msg.playing) return;
+  if (!msg.bpm || msg.beat_ago == null) { dance.bpm = DANCE_BPM; return; }
+  dance.bpm = msg.bpm;
+  // Di quanto siamo fuori tempo (in battute, tra -0,5 e 0,5): si recupera piano in updateDance.
+  const want = (msg.beat_ago * msg.bpm) / 60;
+  let err = (want - Math.floor(want)) - (dance.beat - Math.floor(dance.beat));
+  err -= Math.round(err);
+  dance.phaseErr = err;
+}
+const legs = { len: 0.8, hipsY: 0 };
+
+function measureLegs() {
+  const up = bone('leftUpperLeg'), foot = bone('leftFoot'), hips = bone('hips');
+  if (hips) legs.hipsY = hips.position.y;
+  if (up && foot) legs.len = up.getWorldPosition(new THREE.Vector3()).distanceTo(foot.getWorldPosition(new THREE.Vector3()));
+}
+
+function updateDance(dt, t) {
+  const target = dance.music && state === 'idle' && vrm ? 1 : 0;
+  [dance.weight, dance.vel] = spring(dance.weight, dance.vel, target, 2.5, dt);
+  if (dance.weight < 0.002) { dance.weight = 0; return; }
+  const fix = dance.phaseErr * Math.min(1, dt * 3);
+  dance.phaseErr -= fix;
+  dance.beat += (dt * dance.bpm) / 60 + fix;
+  const n = Math.floor(dance.beat);
+  if (n !== dance.lastBeat && target) {
+    if (n % 8 === 0) {  // nuovo passo, diverso dal precedente
+      let m;
+      do { m = Math.floor(Math.random() * DANCE_MOVES.length); } while (m === dance.move);
+      dance.move = m;
+    }
+    gesture.goal = DANCE_MOVES[dance.move][n % 2];
+    gesture.omega = 11;
+    gesture.leanGoal = n % 2 ? 0.5 : -0.5;
+  }
+  dance.lastBeat = n;
+}
+
+/** Corpo che balla: ginocchia, fianchi, busto e testa, pesati da dance.weight. */
+function applyDance(f) {
+  const w = dance.weight;
+  const hips = bone('hips');
+  if (!hips) return;
+  const b = dance.beat;
+  const dip = 0.5 + 0.5 * Math.cos(2 * Math.PI * b);   // giù sul battere
+  const side = Math.sin(Math.PI * b);                   // un fianco per battuta
+  const knee = 0.25 * dip * w;
+  hips.position.y = legs.hipsY - legs.len * (1 - Math.cos(knee));
+  hips.rotation.set(0, side * 0.12 * w, side * 0.07 * w * f);
+  for (const s of ['left', 'right']) {
+    const up = bone(s + 'UpperLeg'), low = bone(s + 'LowerLeg'), foot = bone(s + 'Foot');
+    if (up) up.rotation.set(-knee * f, 0, -side * 0.07 * w * f);
+    if (low) low.rotation.x = 2 * knee * f;
+    if (foot) foot.rotation.x = -knee * f;
+  }
 }
 
 const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
@@ -240,13 +319,17 @@ function animate() {
   if (vrm) {
     // Braccia: lungo i fianchi a riposo (i modelli partono in T-pose), gesti mentre parla.
     const f = axisFlip;
+    updateDance(dt, t);
     updateGesture(dt);
+    applyDance(f);
     applyArm('L', gesture.cur.L, f, t);
     applyArm('R', gesture.cur.R, f, t);
 
     // Respiro e oscillazione leggera.
     const spine = bone('spine'), chest = bone('chest') || bone('upperChest'), neck = bone('neck'), head = bone('head');
-    if (spine) spine.rotation.set(Math.sin(t * 1.6) * 0.015 * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07, Math.sin(t * 0.7) * 0.02 * f);
+    const dw = dance.weight, dside = Math.sin(Math.PI * dance.beat);
+    if (spine) spine.rotation.set(Math.sin(t * 1.6) * 0.015 * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07 - dside * 0.1 * dw,
+      (Math.sin(t * 0.7) * 0.02 - dside * 0.1 * dw) * f);
     if (chest) chest.rotation.x = Math.sin(t * 1.6 + 0.5) * 0.02 * f;
 
     // Testa: inclinata quando ascolta, "pensierosa" quando pensa, annuisce quando parla.
@@ -254,6 +337,8 @@ function animate() {
     if (state === 'listening') { tiltZ = 0.12; tiltX = 0.05; }
     else if (state === 'thinking') { tiltZ = -0.16 + Math.sin(t * 0.9) * 0.03; tiltX = -0.12; }
     else if (state === 'speaking') { tiltX = beat.nod * 0.06 + Math.sin(t * 1.7) * 0.02; tiltZ = gesture.lean * -0.04; }
+    tiltX += (0.5 + 0.5 * Math.cos(2 * Math.PI * dance.beat)) * 0.1 * dw;   // la testa va a tempo
+    tiltZ += dside * 0.1 * dw;
     if (head) {
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, tiltZ * f, 0.08);
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, tiltX * f, 0.08);
@@ -293,6 +378,7 @@ function animate() {
       // Sorriso a riposo scelto nell'editor (le emozioni lo sostituiscono mentre durano).
       if (look.smile && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, look.smile * (1 - emotion.weight * 2)));
       if (state === 'listening' && emotion.weight < 0.1) em.setValue('happy', 0.25);
+      if (dw > 0 && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, 0.55 * dw));  // si diverte
       // "Mmh...": bocca un po' a cuore mentre pensa.
       thinkMouth = THREE.MathUtils.lerp(thinkMouth, state === 'thinking' ? 0.22 : 0, 0.06);
       // Lip-sync: apertura dalla voce, con un po' di varietà di vocali.
@@ -456,6 +542,9 @@ function connect() {
     switch (msg.type) {
       case 'state':
         setState(msg.state);
+        break;
+      case 'music':
+        syncDance(msg);
         break;
       case 'user_text':
         newTurn = true;
