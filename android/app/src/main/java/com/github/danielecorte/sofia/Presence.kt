@@ -30,9 +30,14 @@ import kotlin.math.abs
  *  1. movimento: differenza tra fotogrammi piccoli (quasi gratis);
  *  2. persona: un modello di riconoscimento oggetti (EfficientDet-Lite0, classi COCO) che distingue «person» da
  *     «cat» e «dog»; si accetta solo «person», così il gatto che passa non la sveglia.
- * Chiama [onPerson] ogni volta che vede una persona.
+ * Chiama [onPerson] ogni volta che vede una persona e, se c'è, passa a [onFrame] il fotogramma intero (creato solo se
+ * serve) per riconoscere i volti.
  */
-class Presence(private val ctx: Context, private val onPerson: () -> Unit) {
+class Presence(
+    private val ctx: Context,
+    private val onFrame: ((() -> Bitmap) -> Unit)? = null,
+    private val onPerson: () -> Unit,
+) {
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var camera: CameraDevice? = null
@@ -94,8 +99,9 @@ class Presence(private val ctx: Context, private val onPerson: () -> Unit) {
         sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 270
         val front = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
         val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
-        // Il più piccolo almeno 320x240: per vedere una persona nella stanza basta.
-        val size = sizes.filter { it.width >= 320 && it.height >= 240 }.minByOrNull { it.width * it.height } ?: Size(640, 480)
+        // Il più piccolo almeno 320x240: per vedere una persona nella stanza basta. Per riconoscere i volti serve di più.
+        val minW = if (onFrame != null) 640 else 320
+        val size = sizes.filter { it.width >= minW && it.height >= minW * 3 / 4 }.minByOrNull { it.width * it.height } ?: Size(640, 480)
         reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2).apply {
             setOnImageAvailableListener({ r -> onImage(r, front) }, handler)
         }
@@ -155,11 +161,16 @@ class Presence(private val ctx: Context, private val onPerson: () -> Unit) {
             val recentMotion = now - motionAt < 3000
             if (dark || now - lastDetect < (if (recentMotion) 700L else 6000L)) return
             lastDetect = now
-            val bmp = rotate(yuvToBitmap(img), rotationDegrees(front))
+            val deg = rotationDegrees(front)
+            val step = if (onFrame != null) 4 else 2 // al modello delle persone basta un'immagine piccola
+            val bmp = rotate(yuvToBitmap(img, step), deg)
             val det = detector ?: createDetector() ?: return
             val result = det.detect(BitmapImageBuilder(bmp).build())
             val person = result.detections().any { d -> d.categories().any { it.categoryName() == "person" && it.score() >= 0.5f } }
-            if (person) onPerson()
+            if (person) {
+                onPerson()
+                onFrame?.invoke { rotate(yuvToBitmap(img, 1), deg) }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "fotogramma", e)
         } finally {
@@ -187,17 +198,17 @@ class Presence(private val ctx: Context, private val onPerson: () -> Unit) {
     private fun rotate(b: Bitmap, deg: Int): Bitmap =
         if (deg == 0) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(deg.toFloat()) }, false)
 
-    /** YUV_420_888 -> ARGB, a metà risoluzione (basta per il modello, che lavora a 320x320). */
-    private fun yuvToBitmap(img: android.media.Image): Bitmap {
-        val w = img.width / 2
-        val h = img.height / 2
+    /** YUV_420_888 -> ARGB, ridotto di [step] (1 = risoluzione piena, per i volti). */
+    private fun yuvToBitmap(img: android.media.Image, step: Int = 2): Bitmap {
+        val w = img.width / step
+        val h = img.height / step
         val (y, u, v) = img.planes
         val yb = y.buffer; val ub = u.buffer; val vb = v.buffer
         val px = IntArray(w * h)
         for (j in 0 until h) {
-            val sy = j * 2
+            val sy = j * step
             for (i in 0 until w) {
-                val sx = i * 2
+                val sx = i * step
                 val yy = (yb.get(sy * y.rowStride + sx).toInt() and 0xff) - 16
                 val uvOff = (sy / 2) * u.rowStride + (sx / 2) * u.pixelStride
                 val uu = (ub.get(uvOff).toInt() and 0xff) - 128

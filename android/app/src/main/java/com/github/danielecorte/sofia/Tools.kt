@@ -59,6 +59,9 @@ class ToolBox(private val ctx: Context, private val settings: Settings, private 
 
     private fun add(tool: Tool) { tools[tool.name] = tool }
 
+    /** Strumenti aggiunti da fuori (persone di casa), prima di creare il cervello. */
+    fun register(tool: Tool) = add(tool)
+
     /** Esegue uno strumento: (testo per il cervello, è un errore). */
     fun execute(name: String, args: JSONObject, askConfirmation: (String) -> Boolean): Pair<String, Boolean> {
         val tool = tools[name] ?: return "Strumento sconosciuto: $name" to true

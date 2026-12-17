@@ -97,7 +97,9 @@ class OverlayService : Service(), Assistant.Ui {
         main.postDelayed(musicCheck, 1000)
         wifi = Wifi(this, ::send, ::expand, ::minimize).also { it.start() }
         startAgenda()
-        standby = Standby(this, settings) { assistantState != "idle" }.also { it.start() }
+        standby = Standby(this, settings, assistant?.family?.let { f -> { frame: () -> android.graphics.Bitmap -> f.onFrame(frame) } }) {
+            assistantState != "idle"
+        }.also { it.start() }
         if (settings.networkEnabled && settings.networkCode.isNotBlank()) {
             network = Network(this, settings) { text -> assistant?.announce(text) }.also { it.start() }
         }

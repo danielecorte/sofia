@@ -2,6 +2,7 @@ package com.github.danielecorte.sofia
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
@@ -25,7 +26,12 @@ import android.widget.FrameLayout
  * Lo standby è uno schermo nero con la luminosità al minimo (non lo spegnimento vero): così la fotocamera continua a
  * funzionare, cosa che a schermo spento molti tablet non permettono.
  */
-class Standby(private val ctx: Context, private val settings: Settings, private val busy: () -> Boolean) {
+class Standby(
+    private val ctx: Context,
+    private val settings: Settings,
+    private val onFrame: ((() -> Bitmap) -> Unit)? = null, // riconoscimento dei volti (persone di casa)
+    private val busy: () -> Boolean,
+) {
     private val main = Handler(Looper.getMainLooper())
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var keepOn: PowerManager.WakeLock? = null
@@ -53,7 +59,7 @@ class Standby(private val ctx: Context, private val settings: Settings, private 
         keepOn = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "sofia:schermo").apply { setReferenceCounted(false); acquire() }
         if (settings.presenceEnabled) {
-            presence = Presence(ctx) { main.post { onPerson() } }.also { it.start() }
+            presence = Presence(ctx, onFrame) { main.post { onPerson() } }.also { it.start() }
         }
         main.postDelayed(tick, 10_000)
     }

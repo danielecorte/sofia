@@ -84,6 +84,8 @@ Casa (strumenti ha_*, Home Assistant):
 abstract class Brain(protected val settings: Settings, protected val toolbox: ToolBox, webSearch: Boolean) {
     protected var lastActivity = System.currentTimeMillis()
     val system: String
+    /** Righe in più per il contesto di ogni turno: umore e persone (dall'assistente). */
+    var extraContext: () -> String = { "" }
 
     init {
         val male = settings.gender == "male"
@@ -95,6 +97,8 @@ abstract class Brain(protected val settings: Settings, protected val toolbox: To
                 else "[felice] [triste] [arrabbiata] [sorpresa] [rilassata] [neutra]")
             .replace("{android}", Build.VERSION.RELEASE)
             .replace("{web}", if (webSearch) WEB_PROMPT else NO_WEB_PROMPT)
+        if (settings.moodEnabled) s += Mood.prompt(settings.gender)
+        if ("remember_person" in toolbox.tools) s += Family.PROMPT
         if ("ha_call_service" in toolbox.tools) s += HOME_ASSISTANT_PROMPT
         system = s
     }
@@ -103,7 +107,8 @@ abstract class Brain(protected val settings: Settings, protected val toolbox: To
 
     protected fun context(): String {
         val now = SimpleDateFormat("EEEE d MMMM yyyy, 'ore' HH:mm", Locale.ITALIAN).format(Date())
-        return "Ora attuale: $now."
+        val extra = extraContext()
+        return if (extra.isBlank()) "Ora attuale: $now." else "Ora attuale: $now. $extra"
     }
 
     abstract fun reply(userText: String, onText: OnText, ask: AskConfirmation, onTool: (String) -> Unit, shouldStop: () -> Boolean)

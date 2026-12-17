@@ -73,6 +73,7 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
     private val confirmAnswers = ConcurrentHashMap<String, Boolean>()
     private val texts = ArrayDeque<String>()
     private val announcements = ArrayDeque<String>()
+    private val spontaneous = ArrayDeque<JSONObject>() // cose che fa di sua iniziativa: saluti, chiedere il nome
     private var wakeRequested = false
     @Volatile private var running = true
     @Volatile private var wakeListening = false
@@ -80,14 +81,19 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
     private var state = "idle"
 
     val voice = Voice(ctx, settings.gender == "male")
+    private val mood: Mood? = if (settings.moodEnabled) Mood(ctx, settings.gender) else null
+    /** Persone di casa: serve la fotocamera dello standby. */
+    val family: Family? = if (settings.familyEnabled && settings.presenceEnabled) Family(ctx, settings, ::handleMessage) else null
+    private var moodSentAt = 0L
     private val toolbox = ToolBox(ctx, settings, ui)
     private var brain: Brain? = null
     private var brainError: String? = null
     private val thread = Thread({ run() }, "sofia-assistente")
 
     init {
+        family?.let { addFamilyTools(it) }
         try {
-            brain = Brain.create(settings, toolbox)
+            brain = Brain.create(settings, toolbox).also { it.extraContext = ::extraContext }
         } catch (e: Exception) {
             brainError = e.message
         }
@@ -95,6 +101,7 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
     }
 
     fun shutdown() {
+        family?.close()
         running = false
         stopRequested.set(true)
         voice.cancel()
@@ -128,7 +135,9 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
                     send(JSONObject().put("type", "state").put("state", state))
                     send(JSONObject().put("type", "info").put("name", settings.name))
                     brainError?.let { send(JSONObject().put("type", "error").put("message", it)) }
+                    sendMood()
                 }
+                "person_arrived", "stranger" -> if (spontaneous.size < 5) spontaneous.addLast(msg)
             }
         }
     }
@@ -192,7 +201,9 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
         fun feed(delta: String) {
             buffer += delta
             TAG_RE.findAll(buffer).forEach { m ->
-                send(JSONObject().put("type", "emotion").put("name", EMOTIONS[m.groupValues[1].lowercase()]))
+                val name = EMOTIONS[m.groupValues[1].lowercase()] ?: "neutral"
+                send(JSONObject().put("type", "emotion").put("name", name))
+                mood?.onEmotion(name)
             }
             buffer = TAG_RE.replace(buffer, "")
             // Non spezzare un tag ancora incompleto ("[feli").
@@ -263,13 +274,22 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
         return r.text
     }
 
-    private fun converse(text: String) {
+    /** Un turno: la frase dell'utente oppure, se [spontaneous], un evento a cui reagire di sua iniziativa. */
+    private fun converse(text: String, spontaneous: Boolean = false) {
         stopRequested.set(false)
-        Log.i(TAG, "[tu] $text")
-        send(JSONObject().put("type", "user_text").put("text", text))
+        if (spontaneous) {
+            Log.i(TAG, "[iniziativa] $text")
+        } else {
+            family?.identify()
+            Log.i(TAG, "[tu] $text")
+            send(JSONObject().put("type", "user_text").put("text", text))
+            mood?.onUserText(text, family?.personKey ?: "")
+        }
         setState("thinking")
         val pipeline = SpeechPipeline()
         val b = brain
+        var toolsUsed = 0
+        var failed = false
         try {
             if (b == null) {
                 pipeline.feed("[triste] Non posso ancora risponderti: ${brainError ?: "manca la configurazione"}.")
@@ -279,31 +299,107 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
                         text,
                         onText = pipeline::feed,
                         ask = { q -> pipeline.drain(); askConfirmation(q) },
-                        onTool = { name -> send(JSONObject().put("type", "tool").put("name", name)) },
+                        onTool = { name -> toolsUsed++; send(JSONObject().put("type", "tool").put("name", name)) },
                         shouldStop = { drainInbox(); stopRequested.get() },
                     )
                 } catch (e: Exception) {
                     Log.w(TAG, "cervello", e)
+                    failed = true
                     pipeline.feed(b.spokenError(e) ?: "[triste] Qualcosa è andato storto: ${e.message ?: e.javaClass.simpleName}.")
                 }
             }
         } finally {
             pipeline.flush()
             send(JSONObject().put("type", "assistant_done"))
+            // remember_person può aver appena dato un nome a chi parlava: l'affetto va a lui o lei.
+            mood?.onTurn(family?.personKey ?: "", toolsUsed, failed)
+            sendMood()
         }
         waitPlayback()
     }
 
-    /** Una conversazione: la prima frase, poi eventuali seguiti senza dire il nome. */
-    private fun conversation(firstText: String? = null) {
-        var text = firstText ?: listen(15_000)
+    /** Una conversazione: la prima frase (o un evento a cui reagire), poi eventuali seguiti senza dire il nome. */
+    private fun conversation(firstText: String? = null, event: String? = null) {
         val followUp = settings.followUpSeconds
+        var text = when {
+            event != null -> {
+                converse(event, spontaneous = true)
+                // Dopo un saluto o una domanda lascia il tempo di rispondere, anche se i seguiti sono spenti.
+                if (stopRequested.get() || !micEnabled) null else listen(maxOf(followUp, 7) * 1000L + 4000L)
+            }
+            else -> firstText ?: listen(15_000)
+        }
         while (text != null && running) {
             converse(text)
             if (stopRequested.get() || followUp <= 0 || !micEnabled) break
             text = listen(followUp * 1000L + 4000L)
         }
         setState("idle")
+    }
+
+    // -------------------------------------------------------------- personalità e persone di casa
+
+    private fun extraContext(): String = listOfNotNull(
+        family?.describe(),
+        mood?.describe(family?.personKey ?: "", family?.personName ?: ""),
+    ).filter { it.isNotBlank() }.joinToString(" ")
+
+    private fun sendMood() {
+        val m = mood ?: return
+        send(m.uiState(family?.personKey ?: ""))
+        moodSentAt = System.currentTimeMillis()
+    }
+
+    private fun addFamilyTools(f: Family) {
+        val name = JSONObject().put("name", JSONObject().put("type", "string").put("description", "Il nome della persona, es. «Marco»"))
+        toolbox.register(Tool(
+            "remember_person",
+            "Ricorda una persona di casa: associa il nome al volto di chi è davanti alla fotocamera. Usalo quando una " +
+                "persona nuova ti dice come si chiama, o quando qualcuno ti corregge sul suo nome.",
+            name, listOf("name"),
+        ) { a -> f.remember(a.getString("name")) })
+        toolbox.register(Tool(
+            "forget_person",
+            "Dimentica una persona di casa: cancella il nome e le impronte del volto. Solo se te lo chiedono.",
+            name, listOf("name"),
+            confirm = { a -> "Vuoi davvero che dimentichi ${a.optString("name")}?" },
+        ) { a ->
+            val (text, id) = f.forget(a.getString("name"))
+            if (id != null) mood?.forget(id)
+            text
+        })
+    }
+
+    private fun quietNow(): Boolean {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return h >= 23 || h < 7
+    }
+
+    /** Il prossimo evento a cui reagire di sua iniziativa, già scritto per il modello (o null). */
+    private fun nextSpontaneous(): String? {
+        val msg = spontaneous.removeFirst()
+        val f = family ?: return null
+        if (!micEnabled || quietNow()) return null
+        val id = msg.optString("id")
+        if (msg.optString("type") == "stranger") {
+            if (!f.strangerVisible(id)) return null
+            f.setCurrent(strangerId = id)
+            val hint = if (f.ownerUnknown()) " Potrebbe essere ${f.owner}, che ti ha installata: chiediglielo."
+                else " Salutala e chiedile come si chiama, in una frase breve."
+            return "(Evento, non è l'utente che scrive: davanti alla fotocamera è comparsa una persona che non hai mai " +
+                "visto.$hint Quando ti dice il nome usa remember_person.)"
+        }
+        val m = mood ?: return null
+        if (!settings.proactive) return null
+        val hours = m.hoursSince(id) ?: return null
+        if (hours < 3) return null
+        m.onGreet(id) // anche se poi non saluta: non ritentare a ogni passaggio
+        if (Math.random() > 0.35 + m.affectionFor(id)) return null // più affetto, più spesso
+        f.setCurrent(personId = id)
+        val away = when { hours < 20 -> "da circa ${Math.round(hours)} ore"; hours < 40 -> "da ieri"; else -> "da ${Math.round(hours / 24)} giorni" }
+        val who = f.nameOf(id).ifBlank { "L'utente" }
+        return "(Evento, non è l'utente che scrive: $who è di nuovo davanti a te e non vi sentite $away. Salutalo di tua " +
+            "iniziativa con una frase breve e naturale, come ti senti adesso; non chiedere se ha bisogno di aiuto.)"
     }
 
     /** Il nome detto all'inizio o alla fine della frase: (trovato, richiesta che resta). */
@@ -341,6 +437,7 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
         while (running) {
             try {
                 drainInbox()
+                if (mood != null && System.currentTimeMillis() - moodSentAt > 60_000) sendMood() // l'energia cambia con l'ora
                 when {
                     announcements.isNotEmpty() -> {
                         ui.expand() // se era una bolla torna a tutto schermo per leggere
@@ -351,6 +448,10 @@ class Assistant(ctx: Context, private val settings: Settings, private val ui: Ui
                     }
                     texts.isNotEmpty() -> { ducked { converse(texts.removeFirst()) }; setState("idle") }
                     wakeRequested -> { wakeRequested = false; ui.awake(); ducked { conversation() } }
+                    spontaneous.isNotEmpty() -> nextSpontaneous()?.let { event ->
+                        ui.expand() // se era una bolla torna a tutto schermo
+                        ducked { conversation(event = event) }
+                    }
                     settings.wakeWord && micEnabled && voice.recognitionAvailable -> {
                         // Ascolto continuo: aspetta il nome ("Sofia, che ore sono?" oppure "Sofia!" e poi la richiesta).
                         // Appena sente il suo nome (anche a metà frase) abbassa musica, podcast e video:

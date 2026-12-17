@@ -49,6 +49,12 @@ class Settings(context: Context) {
     var presenceEnabled: Boolean get() = p.getBoolean("presence", true); set(v) = p.edit().putBoolean("presence", v).apply()
     var standbyMinutes: Int get() = p.getInt("standby_minutes", 10); set(v) = p.edit().putInt("standby_minutes", v).apply()
 
+    /** Persone di casa: riconosce i volti con la stessa fotocamera dello standby e chiede il nome a chi non conosce. */
+    var familyEnabled: Boolean get() = p.getBoolean("family", true); set(v) = p.edit().putBoolean("family", v).apply()
+    /** Umore che cambia nel tempo, e saluti di sua iniziativa a chi torna dopo qualche ora. */
+    var moodEnabled: Boolean get() = p.getBoolean("mood", true); set(v) = p.edit().putBoolean("mood", v).apply()
+    var proactive: Boolean get() = p.getBoolean("proactive", true); set(v) = p.edit().putBoolean("proactive", v).apply()
+
     /** Rete di sofIA: stesso codice della casa su tutte (vedi Network). */
     var networkEnabled: Boolean get() = p.getBoolean("network_enabled", false); set(v) = p.edit().putBoolean("network_enabled", v).apply()
     var networkName: String get() = str("network_name", "Tablet").ifBlank { "Tablet" }; set(v) = put("network_name", v.trim())

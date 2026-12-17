@@ -290,6 +290,9 @@ non serve il PC (tranne per un modello locale), e usa la stessa scena 3D del des
   fotocamera frontale non vede nessuno per 10 minuti (regolabile); si riaccende appena vede qualcuno, con il suo
   nome o con un tocco. Riconosce le persone e ignora gli animali (modello EfficientDet-Lite0, tutto sul tablet:
   le immagini non si salvano né escono).
+- **Umore e persone di casa**: anche qui ha l'umore che cambia nel tempo (vedi sopra). Riconosce chi ha
+  davanti dal volto, con la stessa fotocamera dello standby, e a chi non conosce chiede il nome. Dalla voce no:
+  il riconoscimento vocale di Android non dà l'audio. La prima volta scarica il modello dei volti (~37 MB).
 - Sa leggere gli impegni del calendario («cosa ho domani?»), impostare timer, aprire app e comandare la casa
   con Home Assistant (stesse conferme del desktop per serrature, allarmi, tapparelle...).
 - **Cervello**: Claude, OpenAI o un modello locale sul PC di casa (indirizzo raggiungibile dal telefono,
@@ -308,7 +311,8 @@ Compilare l'APK (serve l'SDK di Android e Java 17):
 cd frontend && npm ci --omit=dev          # three.js e three-vrm per la scena 3D
 cd ../android && ./gradlew assembleRelease  # risultato in app/build/outputs/apk/release/
 ```
-L'APK è firmato con la chiave di debug: va bene per installarlo sul proprio telefono
+L'APK pronto è anche tra i file di ogni Release (solo per tablet e telefoni ARM, cioè quasi tutti). L'APK è firmato
+con la chiave di debug: va bene per installarlo sul proprio telefono
 (*installa app da origini sconosciute*), non per il Play Store.
 
 ## Configurazione (`config.yaml`)

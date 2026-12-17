@@ -229,6 +229,14 @@ class MainActivity : Activity() {
             settings.standbyMinutes = it.trim().toIntOrNull()?.coerceIn(1, 240) ?: settings.standbyMinutes
         }
 
+        section("Umore e persone di casa")
+        note("${settings.name} ha un umore che cambia nel tempo (energia, buonumore, affetto per ogni persona): si sente nel " +
+            "tono e si vede sull'avatar. Con la fotocamera attiva riconosce le persone di casa dal volto e a chi non conosce " +
+            "chiede il nome. Restano sul tablet solo i nomi e impronte numeriche dei volti, niente foto. Vale dal prossimo avvio.")
+        check("Umore che cambia nel tempo", settings.moodEnabled) { settings.moodEnabled = it }
+        check("Saluta per prima chi torna dopo qualche ora", settings.proactive) { settings.proactive = it }
+        check("Riconosci le persone di casa (usa la fotocamera)", settings.familyEnabled) { settings.familyEnabled = it }
+
         section("Rete di sofIA (facoltativo)")
         note("Le sofIA di casa (questo tablet, i PC) si scambiano i documenti che creano e si mandano messaggi: un PDF " +
             "chiesto qui si apre anche sul PC, e viceversa. Stessa rete Wi-Fi e stesso codice della casa su tutte " +
