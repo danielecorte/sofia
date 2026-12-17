@@ -54,6 +54,9 @@ Da provare sul NUC (Debian 13 senza desktop):
 - la cancellazione dell'eco di PipeWire (`60-sofia-eco.conf`): con un microfono USB vero e la musica alta,
   sofIA sente il suo nome? Se il microfono non viene preso o sente poco, provare `node.passive = false` o un
   volume di ingresso diverso (`wpctl set-volume`).
+  Il microfono interno del NUC8 satura con il guadagno di Debian (Capture +30 dB e boost +12 dB): sul NUC il
+  volume della sorgente ALSA è stato abbassato a mano a -12 dB (`pactl set-source-volume … -12dB`, circa +20 dB
+  in Capture). Con un microfono USB va rifatta la misura.
 Sul PC: Spotify con l'app desktop come dispositivo.
 
 ## Altro

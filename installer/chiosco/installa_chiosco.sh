@@ -229,6 +229,8 @@ chown "$UTENTE:" "$PROFILE" "$AVVIO"
 # alle casse predefinite: la musica e la voce di sofIA si tolgono dal microfono senza instradare niente a mano.
 # sofIA registra dalla sorgente «sofia-microfono» (la predefinita): il microfono ripulito.
 # Il controllo automatico del guadagno resta spento: alzerebbe e abbasserebbe il volume sotto i piedi al VAD.
+# Anche la riduzione del rumore: per lei la musica nella stanza è «rumore» e la toglierebbe, e sofIA non ballerebbe
+# più (lo stereo lo sente solo dal microfono). Whisper capisce lo stesso.
 mkdir -p "$CASA/.config/pipewire/pipewire.conf.d"
 cat > "$CASA/.config/pipewire/pipewire.conf.d/60-sofia-eco.conf" <<FINE
 context.modules = [
@@ -238,7 +240,7 @@ context.modules = [
       monitor.mode = true
       aec.args = {
         webrtc.high_pass_filter = true
-        webrtc.noise_suppression = true
+        webrtc.noise_suppression = false
         webrtc.gain_control = false
         webrtc.voice_detection = false
         webrtc.transient_suppression = false
