@@ -246,7 +246,8 @@ async function latestRelease() {
   const current = app.getVersion();
   const betas = !!semver.prerelease(current);
   return (await res.json())
-    .filter((r) => !r.draft && (betas || !r.prerelease))
+    // Solo le release del PC (v…): quelle del chiosco (chiosco-v…) sono un'altra edizione.
+    .filter((r) => !r.draft && /^v\d/.test(r.tag_name) && (betas || !r.prerelease))
     .map((r) => ({ ...r, version: semver.valid(semver.coerce(r.tag_name, { includePrerelease: true })) }))
     .filter((r) => r.version)
     .sort((a, b) => semver.rcompare(a.version, b.version))[0];

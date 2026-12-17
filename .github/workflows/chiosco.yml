@@ -1,0 +1,84 @@
+# Compila l'edizione chiosco di sofIA (mini PC dedicato con Debian 13): solo il .deb sofia-chiosco.
+# È separata dall'edizione per il PC (pacchetti.yml, tag v…): ha i suoi tag e le sue release.
+# - avvio manuale (Actions -> Chiosco -> Run workflow): il pacchetto tra gli artifact;
+# - tag chiosco-v* (es. chiosco-v0.1.0): pacchetto pubblicato in una Release (pre-release se il tag ha un "-").
+#   La Release non diventa mai «latest»: quella resta dell'edizione per il PC, che si aggiorna da lì.
+#   Lo script del chiosco (installer/chiosco/installa_chiosco.sh) segue solo queste release.
+name: Chiosco
+
+on:
+  push:
+    tags: ["chiosco-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Ubuntu 22.04: glibc più vecchia di quella di Debian 13, così il pacchetto ci gira.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: PortAudio (viene incluso nel pacchetto)
+        run: sudo apt-get update && sudo apt-get install -y libportaudio2
+
+      - name: Backend congelato (PyInstaller)
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+          python -m PyInstaller --noconfirm sofia-backend.spec
+
+      - name: Controllo del backend congelato
+        working-directory: backend
+        env:
+          SOFIA_DATA_DIR: ${{ runner.temp }}/sofia-data
+        run: dist/sofia-backend/sofia-backend selftest
+
+      - name: App (electron-builder, edizione chiosco)
+        working-directory: frontend
+        run: |
+          npm ci
+          # La versione del pacchetto viene dal tag (chiosco-v0.1.0 -> 0.1.0).
+          if [[ "$GITHUB_REF" == refs/tags/chiosco-v* ]]; then
+            npm version "${GITHUB_REF_NAME#chiosco-v}" --no-git-tag-version --allow-same-version
+          fi
+          npx electron-builder --linux deb --config chiosco.config.js --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sofIA-chiosco
+          path: dist/sofIA-chiosco-*.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/chiosco-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sofIA-chiosco
+          path: pacchetti
+      - name: Pubblica la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags="--latest=false"
+          case "$GITHUB_REF_NAME" in *-*-*) flags="$flags --prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" pacchetti/* --repo "$GITHUB_REPOSITORY" \
+            --title "sofIA chiosco ${GITHUB_REF_NAME#chiosco-}" --generate-notes $flags

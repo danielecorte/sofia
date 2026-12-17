@@ -171,6 +171,9 @@ class Assistant:
         self.tts = Speaker(cfg)
         self.toolbox = ToolBox(cfg, announce=lambda text: self.inbox.put({"type": "announce", "text": text}))
         self.toolbox.render_pdf = self.render_pdf
+        self.toolbox.ui = self.send  # pannelli del chiosco e brano in corso
+        if self.family:  # chi parla: per usare il suo account (Spotify)
+            self.toolbox.who = self.family.person_name
         if self.family:
             self._add_family_tools()
         self.brain = create_brain(cfg, self.toolbox)
@@ -216,6 +219,8 @@ class Assistant:
                 self._send_mood()
                 if self.family:
                     self.send({"type": "camera", "enabled": self.family.camera_on})
+                if self.toolbox.player:
+                    self.send(self.toolbox.player.now())
             elif kind == "camera" and self.family:
                 # Accendere la webcam può voler dire scaricare i modelli: non bloccare il ciclo.
                 threading.Thread(target=self.family.set_camera, args=(bool(msg.get("enabled")),), daemon=True).start()
@@ -228,6 +233,10 @@ class Assistant:
                     self.spontaneous.append(msg)
             elif kind == "workspace":
                 self._set_workspace(str(msg.get("path", "")))
+            elif kind == "music_control" and self.toolbox.player:
+                # Tasti del brano in corso (chiosco). mpv risponde subito, ma lo stop aspetta che il processo esca.
+                action = str(msg.get("action", ""))
+                threading.Thread(target=self.toolbox.player.control, args=(action,), daemon=True).start()
             elif kind == "pdf_result":
                 self.pdf_results[msg.get("id")] = msg
 
@@ -236,6 +245,8 @@ class Assistant:
     def set_state(self, state: str):
         self.state = state
         self.send({"type": "state", "state": state})
+        if self.toolbox.player:  # la musica si abbassa mentre ascolta, pensa e parla
+            self.toolbox.player.duck(state != "idle")
 
     def say(self, text: str):
         """Sintetizza una frase e la manda alla UI, che la riproduce (lip-sync)."""

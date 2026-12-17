@@ -77,11 +77,24 @@ DEFAULTS: dict[str, Any] = {
         "local_model": "",
     },
     "server": {"host": "127.0.0.1", "port": 8765},
+    # Chiosco: un dispositivo dedicato a sofIA (es. un mini PC con schermo touch e nessun desktop). Lo attiva
+    # Electron avviato con --kiosk (variabile SOFIA_KIOSK=1). Niente browser né altre app: calendario e pagine
+    # web si aprono in un pannello accanto a lei, la musica la suona lei (mpv + yt-dlp).
+    "kiosk": {
+        "enabled": False,
+        "dashboard": "",           # pagina da aprire con «mostrami la casa» (es. la dashboard di Home Assistant)
+    },
+    "spotify": {
+        "client_id": "",           # app su developer.spotify.com (Premium); «collega Spotify» fa l'accesso
+        "device": "",              # dispositivo Spotify Connect su cui suonare (sul chiosco: «sofIA»)
+        "redirect_port": 8768,     # ritorno dell'accesso: http://127.0.0.1:8768/callback
+    },
     "tools": {
         "power": True,
         "system_info": True,
         "open_apps": True,
         "media": True,
+        "music": True,             # «metti …»: Spotify (se collegato) o YouTube con mpv + yt-dlp (se installati)
         "timers": True,
         "email": False,
         "run_command": False,
@@ -149,4 +162,7 @@ def load_config() -> dict[str, Any]:
         print(f"[config] config.yaml non trovato, uso {cfg_file.name}")
     with open(cfg_file, encoding="utf-8") as f:
         user = yaml.safe_load(f) or {}
-    return _merge(DEFAULTS, user)
+    cfg = _merge(DEFAULTS, user)
+    if os.environ.get("SOFIA_KIOSK") == "1":
+        cfg["kiosk"]["enabled"] = True
+    return cfg

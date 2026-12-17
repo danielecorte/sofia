@@ -69,7 +69,10 @@ apre la stessa procedura guidata. Dai sorgenti i dati stanno nella cartella del 
 ### Compilare i pacchetti
 
 La GitHub Action [`pacchetti.yml`](.github/workflows/pacchetti.yml) compila setup `.exe`, AppImage e
-`.deb`: avviala a mano da *Actions*, oppure crea un tag `v…` per pubblicarli in una Release. Con un tag
+`.deb`: avviala a mano da *Actions*, oppure crea un tag `v…` per pubblicarli in una Release.
+L'edizione chiosco ha la sua Action, [`chiosco.yml`](.github/workflows/chiosco.yml), e i suoi tag
+(`chiosco-v0.1.0`): compila solo il `.deb` `sofia-chiosco` (`npx electron-builder --config chiosco.config.js`)
+e la sua Release non diventa mai «latest», così l'app per il PC non la vede. Con un tag
 la versione dei pacchetti viene dal tag (`v0.2.0` → 0.2.0) e la Release contiene anche `latest.yml` e
 `latest-linux.yml`, che servono agli aggiornamenti automatici.
 In locale (un sistema alla volta):
@@ -315,6 +318,56 @@ L'APK pronto è anche tra i file di ogni Release (solo per tablet e telefoni ARM
 con la chiave di debug: va bene per installarlo sul proprio telefono
 (*installa app da origini sconosciute*), non per il Play Store.
 
+## Musica e Spotify
+
+«Metti Vasco Rossi», «la mia playlist della corsa», «le canzoni che mi piacciono»: la musica la fa partire lei.
+Pausa, avanti, stop e volume si comandano a voce. Mentre ti ascolta o parla, abbassa la musica.
+
+- **Spotify**, con **un account per ogni persona di casa** (ognuno Premium: il piano Family va bene).
+  sofIA comanda un dispositivo Spotify Connect: sul PC l'app di Spotify (o quella già attiva), sul chiosco il
+  dispositivo «sofIA (nome)» di quella persona. Usa l'account di chi le parla (lo riconosce dalla voce o dal
+  volto, vedi *Umore e persone di casa*): «metti la mia playlist» suona la tua, «la playlist di Anna» quella di
+  Anna. Se non sa chi parla usa l'account di chi ha installato sofIA. Una musica alla volta: se parte quella di
+  un altro, la prima si ferma. Per collegarlo:
+  1. una volta sola: su <https://developer.spotify.com/dashboard> crea un'app (*Web API*), con *Redirect URI*
+     `http://127.0.0.1:8768/callback`, e copia il *Client ID* in `config.yaml` (`spotify.client_id`).
+     Finché l'app è «in sviluppo» accetta pochi utenti: in *User Management* aggiungi l'email Spotify di
+     ognuno;
+  2. ognuno dice «collega il mio Spotify»: si apre la pagina di Spotify (nel browser, o nel pannello sul
+     chiosco). Accede con **il suo** account e dà il permesso. Gli accessi restano in `spotify/`, nella
+     cartella dei dati. «Quali Spotify sono collegati?» e «scollega il mio Spotify» fanno quello che dicono.
+- **YouTube**, se ci sono `mpv` e `yt-dlp` (il chiosco li installa): suona solo l'audio, con una scaletta di
+  brani simili. Si usa se lo chiedi («da YouTube») o se Spotify non è configurato.
+
+## Chiosco (un mini PC tutto per sofIA)
+
+Un PC con schermo touch e Debian 13 **senza interfaccia grafica** diventa un dispositivo dedicato: all'accensione
+mostra solo sofIA, a tutto schermo, e non serve altro.
+
+```sh
+sudo sh installer/chiosco/installa_chiosco.sh
+sudo reboot
+```
+
+Il chiosco è un'**edizione a parte**: il pacchetto `sofia-chiosco`, con le sue release (tag `chiosco-v…`),
+separate da quelle per il PC (`v…`). Parte sempre a tutto schermo e non si aggiorna da sola. Lo script
+installa cage (mostra un'unica app, senza desktop), l'audio, mpv, yt-dlp, deno, spotifyd e l'ultima sofIA
+chiosco. Poi crea l'utente `sofia` con accesso automatico e impedisce la sospensione. Ogni notte alle 4:30
+aggiorna tutto. Al primo avvio compare la procedura guidata: collega una tastiera per inserire la chiave.
+
+Nel chiosco sofIA non apre browser né altre app:
+- «fammi vedere il calendario» o «apri il meteo» aprono un **pannello accanto a lei**, da usare col dito.
+  Si chiude con la × o toccando lei. «Mostrami la casa» apre la dashboard di Home Assistant
+  (oppure la pagina in `kiosk.dashboard`);
+- la **musica** suona dal chiosco, con una barra in basso (titolo, di chi è l'account, pausa, avanti,
+  stop). Per Spotify sofIA avvia un spotifyd per ogni account collegato, «sofIA (Anna)»: un dispositivo
+  Spotify è collegato a un solo account alla volta. Dopo «collega il mio Spotify», ognuno sceglie una volta il
+  suo dal telefono (Spotify → icona dei dispositivi → sofIA (Anna)). Da lì in poi si può anche far partire la
+  musica dal telefono, e sofIA la comanda lo stesso.
+
+Per provarlo dai sorgenti: `./avvia.sh --kiosk`. Il registro del chiosco è in `~/.cache/sofia-chiosco.log`
+dell'utente `sofia`. Per riavviarla: `sudo systemctl restart getty@tty1`.
+
 ## Configurazione (`config.yaml`)
 
 - `assistant.name` e `wake_word.words`: **il nome dell'assistente**. Scegli un nome italiano
@@ -367,6 +420,7 @@ di CPU quando nella stanza si parla. Per un rilevatore dedicato, più leggero:
 ```
 installer/
   installa_gui.py  installer grafico dai sorgenti
+  chiosco/         installa_chiosco.sh: Debian 13 senza desktop → dispositivo dedicato a sofIA
 backend/
   sofia-backend.spec  pacchetto PyInstaller del backend
 backend/sofia/
@@ -379,6 +433,8 @@ backend/sofia/
   llm.py         il cervello (Claude, OpenAI, locale): streaming e ciclo dei tool
   websearch.py   ricerca web per OpenAI e modelli locali (DuckDuckGo o SearXNG)
   tools.py       azioni sul PC
+  player.py      musica da YouTube (mpv + yt-dlp)
+  spotify.py     Spotify: accesso (PKCE) e comandi a un dispositivo Spotify Connect
   mood.py        umore: energia, buonumore, affetto per persona
   family.py      persone di casa: chi parla, nomi, impronte
   voiceid.py     impronta della voce (WeSpeaker, ONNX)
@@ -388,7 +444,7 @@ backend/sofia/
   server.py      WebSocket verso l'avatar
 frontend/
   main.js        finestra trasparente, tray, avvio del backend, procedura guidata
-  renderer/      scena 3D, animazioni, labiale, fumetto; setup.* = procedura guidata
+  renderer/      scena 3D, animazioni, labiale, fumetto; setup.* = procedura guidata; kiosk.js = pannelli del chiosco
 android/         app per il telefono (Kotlin): la stessa scena 3D in una WebView
   app/src/main/java/.../
     OverlayService.kt  finestra sopra le altre app, bolla, menu

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { animateExtras, applyLook, headTop, normalizeLook } from './look.js';
+import { initKiosk } from './kiosk.js';
 
 const $ = (id) => document.getElementById(id);
 const cfg = await window.sofia.getConfig();
@@ -18,7 +19,7 @@ const renderer = new THREE.WebGLRenderer({
   preserveDrawingBuffer: true, // serve per leggere la trasparenza sotto il mouse
 });
 renderer.setPixelRatio(window.devicePixelRatio);
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(window.innerWidth, window.innerHeight, false); // la misura sullo schermo la decide il CSS
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -447,12 +448,16 @@ window.__sofiaPortrait = (size = 192) => {
   return out.toDataURL('image/png');
 };
 
-window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
+// La scena prende la misura del canvas: nel chiosco, con un pannello aperto, è solo la colonna a destra.
+function fitScene() {
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (vrm) frameCamera();
-});
+}
+window.addEventListener('resize', fitScene);
 
 // ------------------------------------------------------------------ audio e lip-sync
 
@@ -602,6 +607,12 @@ function connect() {
 
 function handleMessage(msg) {
   switch (msg.type) {
+    case 'panel':
+      kiosk?.panel(msg);
+      break;
+    case 'now_playing':
+      kiosk?.nowPlaying(msg);
+      break;
     case 'state':
       setState(msg.state);
       break;
@@ -655,6 +666,8 @@ function handleMessage(msg) {
       break;
   }
 }
+// Chiosco (mini PC con schermo touch): pannelli accanto a lei e brano in corso.
+const kiosk = cfg.kiosk ? initKiosk({ send, fit: fitScene }) : null;
 connect();
 
 $('btn-yes').onclick = () => { send({ type: 'confirm_reply', id: confirmId, ok: true }); $('confirm').classList.add('hidden'); };
@@ -666,6 +679,7 @@ $('btn-no').onclick = () => { send({ type: 'confirm_reply', id: confirmId, ok: f
 let drag = null;
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
+  if (kiosk) { onAvatarClick(); return; } // a tutto schermo non si trascina: un tocco è un tocco
   drag = { x: e.screenX, y: e.screenY, moved: false };
 });
 window.addEventListener('mousemove', (e) => {
@@ -707,7 +721,7 @@ window.addEventListener('mouseup', () => {
   grip.classList.remove('active');
 });
 window.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return;
+  if (!e.ctrlKey || kiosk) return;
   e.preventDefault();
   window.sofia.resizeScale(e.deltaY < 0 ? 1.08 : 1 / 1.08);
 }, { passive: false });
@@ -721,6 +735,7 @@ function onAvatarClick() {
   clearTimeout(clickTimer);
   clickTimer = setTimeout(() => {
     if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (kiosk?.isOpen() && state === 'idle') { kiosk.close(); return; } // toccandola si torna a lei
     if (state === 'speaking' || state === 'thinking') { stopAudio(); send({ type: 'stop' }); }
     else if (state === 'idle') send({ type: 'wake' });
   }, 250);

@@ -40,6 +40,22 @@ Possibili passi successivi: carattere di base sceglibile (allegra, timida, sarca
 umore" nella procedura guidata; voce un po' più lenta quando è stanca; persone di casa condivise con la rete di
 sofIA e con l'app Android.
 
+## Chiosco (NUC) e Spotify
+
+Scritto il 17 dicembre 2026, edizione a parte (pacchetto `sofia-chiosco`, tag `chiosco-v…`). Provato solo a
+pezzi: gli strumenti del backend, Spotify con API finte (due account, chi parla, cambio di account, accesso
+PKCE con un finto ritorno), l'avvio dei dispositivi con un finto spotifyd. La finestra del chiosco non è mai
+stata vista e lo script non è mai stato eseguito.
+
+Da provare sul NUC (Debian 13 senza desktop):
+- `installa_chiosco.sh`: cage parte all'accensione, Electron sotto Wayland, il tocco, l'audio di PipeWire;
+- il pannello: calendario, pagine web, la × e il tocco su di lei per chiudere;
+- la musica da YouTube (mpv, yt-dlp, deno) e la barra del brano;
+- Spotify: l'app su developer.spotify.com, «collega il mio Spotify» nel pannello, i dispositivi «sofIA (nome)»
+  di spotifyd scelti dal telefono, due account con voci diverse, la musica abbassata mentre parla;
+- l'aggiornamento notturno (`sofia-chiosco --aggiorna`).
+Sul PC: Spotify con l'app desktop come dispositivo.
+
 ## Altro
 
 - Provare le pre-release su un PC Windows vero (finora solo compilazione e controllo automatico

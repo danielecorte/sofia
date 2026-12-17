@@ -85,6 +85,7 @@ tools:
   system_info: true
   open_apps: true
   media: true                  # volume e play/pausa
+  music: true                  # «metti …»: Spotify (sezione spotify) e/o YouTube (se ci sono mpv e yt-dlp)
   timers: true
   calendar: true               # calendari (procedura guidata → Calendari) e letture programmate degli impegni
   email: false                 # attiva dopo aver compilato la sezione email
@@ -112,6 +113,19 @@ network:
   enabled: false
   device_name: ""              # come si chiama questa sofIA per le altre (vuoto = nome del computer)
   port: 8766
+
+spotify:
+  # Un account per persona, ognuno Premium. Crea un'app gratuita su https://developer.spotify.com/dashboard
+  # (Web API) con Redirect URI  http://127.0.0.1:8768/callback e copia qui il Client ID; in User Management
+  # aggiungi l'email Spotify di ognuno. Poi ognuno dice a sofIA «collega il mio Spotify».
+  client_id: ""
+  device: ""                   # PC: dove suonare (nome del dispositivo Spotify; vuoto: quello attivo o questo PC).
+                               # Chiosco: prefisso dei dispositivi, «sofIA» → «sofIA (Anna)»
+  redirect_port: 8768
+
+kiosk:
+  # Chiosco (mini PC dedicato, vedi README): si attiva da solo con l'edizione chiosco.
+  dashboard: ""                # pagina da aprire con «mostrami la casa» (vuoto: Home Assistant, se configurato)
 
 home_assistant:
   url: ""                      # es. "http://homeassistant.local:8123"

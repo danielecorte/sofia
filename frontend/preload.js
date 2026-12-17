@@ -18,4 +18,10 @@ contextBridge.exposeInMainWorld('sofia', {
   onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),
   onTray: (cb) => ipcRenderer.on('tray', (_e, action) => cb(action)),
   cameraState: (on) => ipcRenderer.send('camera-state', on),
+  // Chiosco: pagine web nel pannello accanto a lei (rect = dove disegnarle, in pixel CSS della finestra).
+  openPage: (url, rect) => ipcRenderer.send('panel-page', url, rect),
+  pageBounds: (rect) => ipcRenderer.send('panel-bounds', rect),
+  pageBack: () => ipcRenderer.send('panel-back'),
+  closePage: () => ipcRenderer.send('panel-close'),
+  onPageInfo: (cb) => ipcRenderer.on('page-info', (_e, info) => cb(info)),
 });

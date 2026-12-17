@@ -267,6 +267,21 @@ class MusicEar:
             self.bpm = self.beat_time = None  # il prossimo brano riparte da capo
 
 
+# Altre fonti di musica che non si vedono dai processi: il lettore di sofIA (player.py) è un suo processo e
+# verrebbe escluso come la sua voce.
+EXTRA_SOURCES: list[Callable[[], bool]] = []
+
+
+def _extra_playing() -> bool:
+    for source in list(EXTRA_SOURCES):
+        try:
+            if source():
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+    return False
+
+
 def watch(send: Callable[[dict], None], state: Callable[[], str], ear: MusicEar | None = None):
     """Thread: manda all'avatar quando c'è (e quando finisce) la musica, con il tempo se lo conosce."""
     def loop():
@@ -284,9 +299,9 @@ def watch(send: Callable[[dict], None], state: Callable[[], str], ear: MusicEar 
             if from_apps is None:
                 apps_ok = False  # su questo sistema non si può sapere: resta il microfono
             from_mic = bool(ear and ear.playing)
-            if not apps_ok and ear is None:
+            if not apps_ok and ear is None and not EXTRA_SOURCES:
                 return
-            playing = bool(from_apps) or from_mic
+            playing = bool(from_apps) or from_mic or _extra_playing()
             seconds = seconds + 1 if playing and state() == "idle" else 0
             now = seconds >= 2
             msg = {"type": "music", "playing": now, "bpm": None, "beat_ago": None}

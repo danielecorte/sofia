@@ -1,6 +1,6 @@
 // Processo principale Electron: finestra trasparente sempre in primo piano, icona nella tray,
 // avvio del backend e procedura guidata (primo avvio e "Impostazioni…").
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, session, dialog, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, Tray, Menu, ipcMain, screen, nativeImage, session, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -21,9 +21,21 @@ const SEPARATE_DATA = PACKAGED || !!process.env.SOFIA_DATA_DIR;
 const DATA_DIR = PACKAGED ? app.getPath('userData') : process.env.SOFIA_DATA_DIR || ROOT;
 const AVATAR_DIR = SEPARATE_DATA ? path.join(DATA_DIR, 'avatar') : path.join(__dirname, 'models');
 const MIN_HEIGHT = 220;
+// Chiosco: un dispositivo dedicato a sofIA (mini PC con schermo touch, senza desktop, sotto cage). Una sola finestra
+// a tutto schermo, niente tray; calendario e pagine web in un pannello accanto a lei. Lo eredita anche il backend.
+// È un'edizione a parte (pacchetto sofia-chiosco, release chiosco-v…: vedi chiosco.config.js); dai sorgenti si prova
+// con --kiosk.
+const EDITION = require('./package.json').sofiaEdition || 'pc';
+const KIOSK = EDITION === 'chiosco' || process.argv.includes('--kiosk') || devEnv('KIOSK') === '1';
+if (KIOSK) process.env.SOFIA_KIOSK = '1';
 
 // Su Linux le finestre trasparenti richiedono le "transparent visuals" (X11 + compositor).
-if (IS_LINUX) {
+if (KIOSK) {
+  // Sotto cage (Wayland, senza X11): niente trasparenza, e il tocco non deve diventare un trascinamento.
+  if (process.env.WAYLAND_DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'wayland');
+  app.commandLine.appendSwitch('touch-events', 'enabled');
+  if (devEnv('DISABLE_GPU') === '1') app.disableHardwareAcceleration();
+} else if (IS_LINUX) {
   app.commandLine.appendSwitch('enable-transparent-visuals');
   if (devEnv('DISABLE_GPU') === '1') app.disableHardwareAcceleration();
 }
@@ -137,7 +149,89 @@ const lastLine = (s) => s.trim().split('\n').pop() || '';
 
 // ---------------------------------------------------------------- avatar: finestra
 
+function createKioskWindow() {
+  win = new BrowserWindow({
+    fullscreen: true,
+    kiosk: true,
+    frame: false,
+    backgroundColor: '#e9dcf3',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  if (devEnv('DEBUG') === '1') {
+    win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}] ${e.message} (${e.sourceId}:${e.lineNumber})`));
+  }
+  win.on('close', (e) => { if (!quitting) e.preventDefault(); }); // nel chiosco non si chiude
+  // Se il renderer si blocca o si chiude, riparte da solo.
+  win.webContents.on('render-process-gone', () => setTimeout(() => win && !win.isDestroyed() && win.reload(), 1000));
+}
+
+// ---------------------------------------------------------------- pannello delle pagine (chiosco)
+
+let pageView = null;
+
+function pageSession() {
+  const ses = session.fromPartition('persist:pagine');
+  if (!pageSession.ready) {
+    pageSession.ready = true;
+    // Le pagine aperte da sofIA non usano microfono, webcam o posizione: quelli servono a lei.
+    ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'));
+  }
+  return ses;
+}
+
+function sendPageInfo() {
+  if (!pageView || !win || win.isDestroyed()) return;
+  const wc = pageView.webContents;
+  win.webContents.send('page-info', { title: wc.getTitle(), url: wc.getURL(), canGoBack: wc.navigationHistory.canGoBack() });
+}
+
+function openPage(url, rect) {
+  if (!win || win.isDestroyed()) return;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return;
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
+  if (!pageView) {
+    pageView = new WebContentsView({ webPreferences: { session: pageSession(), sandbox: true, contextIsolation: true } });
+    pageView.setBackgroundColor('#ffffff');
+    const wc = pageView.webContents;
+    // Link che aprirebbero una nuova finestra: nello stesso pannello.
+    wc.setWindowOpenHandler(({ url: next }) => {
+      if (/^https?:/i.test(next)) wc.loadURL(next);
+      return { action: 'deny' };
+    });
+    for (const ev of ['page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, sendPageInfo);
+    win.contentView.addChildView(pageView);
+  }
+  setPageBounds(rect);
+  pageView.webContents.loadURL(u.toString()).catch(() => {});
+}
+
+function setPageBounds(rect) {
+  if (!pageView || !rect) return;
+  const r = (v) => Math.max(0, Math.round(Number(v) || 0));
+  pageView.setBounds({ x: r(rect.x), y: r(rect.y), width: r(rect.width), height: r(rect.height) });
+}
+
+function closePage() {
+  if (!pageView) return;
+  if (win && !win.isDestroyed()) win.contentView.removeChildView(pageView);
+  pageView.webContents.close();
+  pageView = null;
+}
+
 function createWindow() {
+  if (KIOSK) return createKioskWindow();
   const area = screen.getPrimaryDisplay().workArea;
   const saved = loadWindowState();
   const height = Math.max(MIN_HEIGHT, Math.min(saved.height || 640, area.height));
@@ -670,7 +764,7 @@ function readLook(model) {
 
 ipcMain.handle('get-config', () => {
   const model = currentModel();
-  return { wsUrl: WS_URL, model, look: readLook(model), platform: process.platform };
+  return { wsUrl: WS_URL, model, look: readLook(model), platform: process.platform, kiosk: KIOSK };
 });
 
 ipcMain.handle('read-model', (_e, file) => {
@@ -744,6 +838,10 @@ ipcMain.on('ignore-mouse', (e, ignore) => {
 });
 
 ipcMain.on('context-menu', (e) => { if (fromAvatar(e)) buildMenu().popup({ window: win }); });
+ipcMain.on('panel-page', (e, url, rect) => { if (fromAvatar(e) && KIOSK) openPage(String(url), rect); });
+ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect); });
+ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
+ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
 ipcMain.on('camera-state', (e, on) => { if (fromAvatar(e)) { camOn = !!on; updateTray(); } });
 
 ipcMain.on('focus-input', (e) => {
@@ -765,6 +863,7 @@ let updatesStarted = false;
 function startApp() {
   startBackend();
   if (!win) createWindow();
+  if (KIOSK) return; // niente tray né aggiornamenti automatici: il chiosco lo aggiorna il suo script
   if (!tray) createTray();
   if (!updatesStarted) {
     updatesStarted = true;
@@ -786,7 +885,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     // Piccolo ritardo: su Linux evita lo sfondo nero delle finestre trasparenti.
-    setTimeout(startApp, IS_LINUX ? 400 : 0);
+    setTimeout(startApp, IS_LINUX && !KIOSK ? 400 : 0);
   });
   app.on('second-instance', () => {
     if (setupWin && !setupWin.isDestroyed()) setupWin.focus();

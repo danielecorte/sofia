@@ -292,9 +292,13 @@ class ToolBox:
     workspace: Workspace = field(default_factory=Workspace)
     render_pdf: Callable[[str], bytes] | None = None  # HTML -> PDF, fornito dall'assistente (via Electron)
     network: Any = None  # rete di sofIA (network.Network), se attiva
+    ui: Callable[[dict], None] = lambda msg: None  # messaggi all'avatar (pannelli del chiosco, brano in corso)
+    player: Any = None   # lettore musicale in uso (player.Player o spotify.Spotify), se c'è
+    who: Callable[[], str] = lambda: ""  # nome di chi sta parlando (persone di casa), "" se non lo sa
 
     def __post_init__(self):
         t = self.cfg["tools"]
+        self.kiosk = bool(self.cfg.get("kiosk", {}).get("enabled"))
         from . import network
 
         self.network = network.from_config(self.cfg, self.announce)
@@ -321,7 +325,9 @@ class ToolBox:
                 _obj({}, []),
                 lambda: system_info(),
             ))
-        if t.get("open_apps"):
+        if self.kiosk:
+            self._add_panel_tools()
+        elif t.get("open_apps"):
             apps = t.get("apps") or {}
             self._add(Tool(
                 "open",
@@ -330,15 +336,27 @@ class ToolBox:
                 _obj({"target": {"type": "string", "description": "URL o nome dell'applicazione"}}, ["target"]),
                 lambda target: open_target(target, apps),
             ))
+        if t.get("music", True):
+            self._add_music_tools()
         if t.get("media"):
+            def media_action(action: str, level: int | None = None) -> str:
+                level = None if level is None else max(0, min(100, level))
+                # La musica la suona lei: si comanda il suo lettore (il volume, quello della musica).
+                if self.player and self.player.active and action != "muto":
+                    return self.player.control(action, level)
+                if action == "stop":
+                    return "Non sto suonando niente."
+                return media(action, level)
+
             self._add(Tool(
                 "media",
-                "Controlla audio e musica: volume (0-100), muto, play/pausa, brano successivo/precedente.",
+                "Controlla audio e musica: volume (0-100), muto, play/pausa, brano successivo/precedente, stop "
+                "(ferma la musica).",
                 _obj({
-                    "action": {"type": "string", "enum": ["volume", "muto", "play_pausa", "successivo", "precedente"]},
+                    "action": {"type": "string", "enum": ["volume", "muto", "play_pausa", "successivo", "precedente", "stop"]},
                     "level": {"type": "integer", "description": "Volume 0-100 (solo per action=volume)"},
                 }, ["action"]),
-                lambda action, level=None: media(action, None if level is None else max(0, min(100, level))),
+                media_action,
             ))
         if t.get("timers"):
             self._add(Tool(
@@ -445,6 +463,38 @@ class ToolBox:
             }, []),
             read_calendar,
         ))
+
+        if self.kiosk:
+            def show_calendar(start: str = "", days: int = 7, person: str = "") -> str:
+                try:
+                    day = dt.date.fromisoformat(start) if start else dt.date.today()
+                except ValueError:
+                    return "Data non valida: usa AAAA-MM-GG."
+                days = max(1, min(int(days), 31))
+                people = cal.match(person)
+                if people is None:
+                    return cal.no_match(person)
+                events = cal.events(day, days, people)
+                self.ui({
+                    "type": "panel", "kind": "calendar",
+                    "title": "Calendario" + (f" di {', '.join(people)}" if person and people else ""),
+                    "start": day.isoformat(), "days": days,
+                    "events": [{"title": e.title, "start": e.start.isoformat(), "end": e.end.isoformat(),
+                                "all_day": e.all_day, "location": e.location, "person": e.person} for e in events[:200]],
+                })
+                return f"Calendario sullo schermo: {len(events)} impegni in {days} giorni."
+
+            self._add(Tool(
+                "show_calendar",
+                "Mostra il calendario sullo schermo, accanto a te («fammi vedere il calendario», «mostrami la "
+                "settimana»). Per rispondere a voce usa read_calendar.",
+                _obj({
+                    "start": {"type": "string", "description": "Primo giorno, AAAA-MM-GG (facoltativo: oggi)"},
+                    "days": {"type": "integer", "description": "Quanti giorni (1-31, predefinito 7)"},
+                    "person": {"type": "string", "description": "Di chi (facoltativo: tutti)"},
+                }, []),
+                show_calendar,
+            ))
 
         def schedule(time: str, days: str = "", when: str = "oggi", person: str = "") -> str:
             hhmm = agenda.parse_time(time)
@@ -643,6 +693,150 @@ class ToolBox:
             except Exception as e:  # noqa: BLE001
                 print(f"[rete] condivisione: {e}")
         return result
+
+    def _add_music_tools(self):
+        """Musica che suona lei: Spotify (un account per persona, se collegati) e YouTube (mpv + yt-dlp)."""
+        from . import music, player, spotify
+
+        self.players: dict[str, Any] = {}
+        sp = spotify.Spotify(self.cfg, on_change=lambda msg: self.ui(msg), who=lambda: self.who())
+        if sp.client_id:
+            self.players["spotify"] = sp
+        if player.available():
+            self.players["youtube"] = player.Player(on_change=lambda msg: self.ui(msg))
+        if not self.players:
+            return
+        # Quello in uso è l'ultimo che ha suonato: lo comandano media, la barra del chiosco e l'abbassamento.
+        self.player = sp if sp.connected or "youtube" not in self.players else self.players["youtube"]
+        music.EXTRA_SOURCES.append(lambda: bool(self.player and self.player.playing))  # balla anche sulla sua musica
+
+        if "spotify" in self.players:
+            def connect_spotify(person: str = "") -> str:
+                name = person.strip() or self.who()
+                if not name and not sp.accounts:
+                    name = sp.owner or "principale"  # il primo account: di chi ha installato sofIA
+                if not name:
+                    return ("Non so chi mi sta parlando: chiedi all'utente il suo nome (o di chi è l'account) e "
+                            "richiama connect_spotify con person.")
+                try:
+                    url = sp.login_url(name, on_done=self.announce)
+                except spotify.SpotifyError as e:
+                    return f"Non posso collegare Spotify: {e}."
+                where = "sullo schermo" if self.kiosk else "nel browser"
+                if self.kiosk:
+                    self.ui({"type": "panel", "kind": "page", "url": url})
+                else:
+                    webbrowser.open(url)
+                return (f"Ho aperto {where} la pagina di Spotify per l'account di {name}: deve accedere con il "
+                        f"SUO account Spotify e dare il permesso. Ti avviso quando è fatto.")
+
+            def unlink_spotify(person: str = "") -> str:
+                name = person.strip() or self.who()
+                if not name:
+                    return "Di chi è l'account da scollegare? Collegati: " + (", ".join(sp.names()) or "nessuno") + "."
+                return sp.unlink(name)
+
+            def spotify_accounts() -> str:
+                names = sp.names()
+                if not names:
+                    return "Nessun account Spotify collegato."
+                speaker = self.who()
+                return ("Account Spotify collegati: " + ", ".join(names) + "."
+                        + (f" Sta parlando {speaker}." if speaker else " Non so chi sta parlando."))
+
+            self._add(Tool(
+                "connect_spotify",
+                "Collega l'account Spotify di una persona di casa («collega il mio Spotify», «collega lo Spotify di "
+                "Anna»). Ognuno ha il suo: serve una volta per persona, oppure se Spotify dice che va ricollegato.",
+                _obj({"person": {"type": "string", "description": "Di chi è l'account (vuoto: chi sta parlando)"}}, []),
+                connect_spotify,
+            ))
+            self._add(Tool(
+                "unlink_spotify",
+                "Scollega l'account Spotify di una persona («scollega il mio Spotify»).",
+                _obj({"person": {"type": "string", "description": "Di chi (vuoto: chi sta parlando)"}}, []),
+                unlink_spotify,
+                confirm=lambda a: f"Vuoi che scolleghi lo Spotify di {a.get('person') or self.who() or 'chi parla'}?",
+            ))
+            self._add(Tool(
+                "spotify_accounts",
+                "Dice quali account Spotify sono collegati e chi sta parlando.",
+                _obj({}, []),
+                spotify_accounts,
+            ))
+
+        sources = list(self.players)
+
+        def play_music(query: str = "", kind: str = "", source: str = "", person: str = "") -> str:
+            src = source if source in self.players else ""
+            if not src:
+                src = "spotify" if "spotify" in self.players and (sp.connected or "youtube" not in self.players) else "youtube"
+            if src == "spotify" and not sp.connected:
+                return "Spotify non è ancora collegato: chiedimi «collega il mio Spotify»."
+            chosen = self.players[src]
+            for other in self.players.values():  # una musica alla volta
+                if other is not chosen and other.active:
+                    other.stop(quiet=True)
+            self.player = chosen
+            if src == "spotify":
+                return chosen.play(query, kind, person)
+            if kind == "preferiti" or not query:
+                return "Su YouTube dimmi cosa cercare."
+            return chosen.play(query)
+
+        desc = ("Fa partire la musica («metti Vasco Rossi», «la mia playlist della corsa», «musica rilassante», "
+                "«le canzoni che mi piacciono»). Per pausa, avanti, stop e volume della musica usa lo strumento media.")
+        if "spotify" in self.players:
+            desc += (" Di solito suona da Spotify, con l'account di chi parla (le sue playlist, i suoi preferiti); "
+                     "con person quello di un altro («la playlist di Anna»).")
+            if "youtube" in self.players:
+                desc += " YouTube solo se lo chiede o se Spotify non trova niente."
+        else:
+            desc += " Suona da YouTube, solo audio, una scaletta di brani simili."
+        props: dict[str, Any] = {
+            "query": {"type": "string", "description": "Cosa cercare: artista, brano, album, nome della playlist, genere"},
+            "kind": {"type": "string", "enum": list(spotify.KINDS),
+                     "description": "Cosa è la richiesta, se è chiaro (preferiti = i brani salvati)"},
+        }
+        if len(sources) > 1:
+            props["source"] = {"type": "string", "enum": sources, "description": "Da dove (facoltativo)"}
+        if "spotify" in self.players:
+            props["person"] = {"type": "string",
+                               "description": "Account Spotify di chi (solo se lo dice, es. «di Anna»; vuoto: chi parla)"}
+        self._add(Tool("play_music", desc, _obj(props, []), play_music))
+
+    def _add_panel_tools(self):
+        """Chiosco: niente browser, le pagine si aprono in un pannello accanto a lei."""
+        def show_page(url: str) -> str:
+            u = url.strip()
+            if not u.lower().startswith(("http://", "https://")):
+                u = "https://" + u
+            self.ui({"type": "panel", "kind": "page", "url": u})
+            return f"Ho aperto {u} sullo schermo."
+
+        self._add(Tool(
+            "show_page",
+            "Apre una pagina web sullo schermo, in un pannello accanto a te (un sito, un video, una ricetta, una "
+            "mappa, un risultato trovato). L'utente la usa col dito e la chiude toccando te o la ×.",
+            _obj({"url": {"type": "string", "description": "Indirizzo della pagina"}}, ["url"]),
+            show_page,
+        ))
+        self._add(Tool(
+            "close_panel",
+            "Chiude il pannello aperto (calendario o pagina) e torni a tutto schermo.",
+            _obj({}, []),
+            lambda: (self.ui({"type": "panel", "kind": "close"}), "Chiuso.")[1],
+        ))
+        home = str(self.cfg.get("kiosk", {}).get("dashboard") or "")
+        if not home and self.cfg["tools"].get("home_assistant"):
+            home = str(self.cfg.get("home_assistant", {}).get("url") or "")
+        if home:
+            self._add(Tool(
+                "show_home",
+                "Mostra sullo schermo la dashboard della casa (Home Assistant), per comandarla col dito.",
+                _obj({}, []),
+                lambda: show_page(home),
+            ))
 
     def _add_network_tools(self):
         from .network import open_file
