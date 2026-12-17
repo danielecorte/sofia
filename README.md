@@ -72,7 +72,7 @@ La GitHub Action [`pacchetti.yml`](.github/workflows/pacchetti.yml) compila setu
 `.deb`: avviala a mano da *Actions*, oppure crea un tag `v…` per pubblicarli in una Release.
 L'edizione chiosco ha la sua Action, [`chiosco.yml`](.github/workflows/chiosco.yml), e i suoi tag
 (`chiosco-v0.1.0`): compila solo il `.deb` `sofia-chiosco` (`npx electron-builder --config chiosco.config.js`)
-e la sua Release non diventa mai «latest», così l'app per il PC non la vede. Con un tag
+e la sua Release è sempre una pre-release, così non diventa mai «Latest» e l'app per il PC non la vede. Con un tag
 la versione dei pacchetti viene dal tag (`v0.2.0` → 0.2.0) e la Release contiene anche `latest.yml` e
 `latest-linux.yml`, che servono agli aggiornamenti automatici.
 In locale (un sistema alla volta):

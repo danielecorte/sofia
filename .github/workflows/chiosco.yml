@@ -1,8 +1,9 @@
 # Compila l'edizione chiosco di sofIA (mini PC dedicato con Debian 13): solo il .deb sofia-chiosco.
 # È separata dall'edizione per il PC (pacchetti.yml, tag v…): ha i suoi tag e le sue release.
 # - avvio manuale (Actions -> Chiosco -> Run workflow): il pacchetto tra gli artifact;
-# - tag chiosco-v* (es. chiosco-v0.1.0): pacchetto pubblicato in una Release (pre-release se il tag ha un "-").
-#   La Release non diventa mai «latest»: quella resta dell'edizione per il PC, che si aggiorna da lì.
+# - tag chiosco-v* (es. chiosco-v0.1.0): pacchetto pubblicato in una Release, sempre come pre-release.
+#   Così non diventa mai «Latest»: GitHub darebbe quel posto alla release più recente che non è una pre-release,
+#   e finché l'edizione per il PC ha solo beta sarebbe quella del chiosco. «Latest» resta dell'edizione per il PC.
 #   Lo script del chiosco (installer/chiosco/installa_chiosco.sh) segue solo queste release.
 name: Chiosco
 
@@ -78,7 +79,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags="--latest=false"
-          case "$GITHUB_REF_NAME" in *-*-*) flags="$flags --prerelease" ;; esac
+          flags="--latest=false --prerelease"
           gh release create "$GITHUB_REF_NAME" pacchetti/* --repo "$GITHUB_REPOSITORY" \
             --title "sofIA chiosco ${GITHUB_REF_NAME#chiosco-}" --generate-notes $flags
