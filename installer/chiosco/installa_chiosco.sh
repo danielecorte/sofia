@@ -175,13 +175,14 @@ log "Installo i pacchetti di Debian"
 apt-get update
 apt-get install -y --no-install-recommends \
   ca-certificates curl unzip python3 \
+  avahi-daemon libnss-mdns \
   cage \
   pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils pulseaudio-utils libspa-0.2-modules \
   mpv \
   fonts-noto-core fonts-noto-color-emoji \
   libgl1-mesa-dri mesa-vulkan-drivers \
   dbus-user-session \
-  libpulse0 libdbus-1-3 libssl3t64 libasound2t64
+  libpulse0 libdbus-1-3 libssl3t64 libasound2t64 libportaudio2
 
 installa_ytdlp
 installa_deno
