@@ -255,6 +255,8 @@ context.modules = [
   }
 ]
 FINE
+# mkdir -p da root crea anche .config: deve restare dell'utente, o sofIA non può salvare i suoi dati (userData).
+chown "$UTENTE:" "$CASA/.config"
 chown -R "$UTENTE:" "$CASA/.config/pipewire"
 
 # spotifyd lo avvia sofIA: un dispositivo «sofIA (nome)» per ogni persona che collega il suo Spotify.
