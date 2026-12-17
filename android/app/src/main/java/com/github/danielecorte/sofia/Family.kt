@@ -26,6 +26,11 @@ class Family(private val ctx: Context, settings: Settings, private val events: (
     private val seen = HashMap<String, Long>()
     private val strangers = ArrayList<Stranger>()
     @Volatile private var faceId: FaceId? = null
+    @Volatile private var closed = false
+    /** Tiene insieme l'uso del modello (thread della fotocamera) e la sua chiusura: mai `look` su un modello chiuso. */
+    private val faceLock = Any()
+    private var preparer: Thread? = null
+    @Volatile private var downloadCall: okhttp3.Call? = null
     private var lastFrame = 0L
     private var lastSave = 0L
     val owner = cleanName(settings.userName)
@@ -38,32 +43,60 @@ class Family(private val ctx: Context, settings: Settings, private val events: (
 
     init {
         load()
-        Thread({ prepare() }, "sofia-volti").start()
+        preparer = Thread({ prepare() }, "sofia-volti").apply { isDaemon = true; start() }
     }
 
     /** Scarica (la prima volta) il modello SFace e prepara il riconoscimento. */
     private fun prepare() {
-        try {
-            val dest = File(ctx.filesDir, "ml/face_recognition_sface_2021dec.onnx")
-            if (!dest.exists()) {
-                dest.parentFile?.mkdirs()
-                Log.i(TAG, "scarico il modello dei volti")
-                val http = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build()
-                http.newCall(Request.Builder().url(FaceId.SFACE_URL).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
-                    val tmp = File(dest.path + ".part")
-                    r.body!!.byteStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                    tmp.renameTo(dest)
-                }
+        val dest = File(ctx.filesDir, "ml/face_recognition_sface_2021dec.onnx")
+        // Con una rete lenta o che si blocca il download riprende da dove era arrivato, e riprova finché sofIA è accesa.
+        var wait = 30_000L
+        while (!closed) {
+            try {
+                if (!dest.exists()) download(dest)
+                val id = FaceId(ctx, dest)
+                synchronized(faceLock) { if (closed) id.close() else faceId = id }
+                Log.i(TAG, "riconoscimento dei volti pronto")
+                return
+            } catch (e: Exception) {
+                if (closed) return
+                Log.w(TAG, "modello dei volti non ancora disponibile, riprovo tra ${wait / 1000} s", e)
+                if (dest.exists() && e !is java.io.IOException) dest.delete()   // file rovinato: si riscarica
             }
-            faceId = FaceId(ctx, dest)
-            Log.i(TAG, "riconoscimento dei volti pronto")
-        } catch (e: Exception) {
-            Log.w(TAG, "riconoscimento dei volti non disponibile", e)
+            try { Thread.sleep(wait) } catch (_: InterruptedException) { return }
+            wait = (wait * 2).coerceAtMost(15 * 60_000L)
         }
     }
 
-    @Synchronized fun close() { faceId?.close(); faceId = null; save() }
+    private fun download(dest: File) {
+        dest.parentFile?.mkdirs()
+        val tmp = File(dest.path + ".part")
+        val from = tmp.length()
+        Log.i(TAG, "scarico il modello dei volti" + if (from > 0) " (riprendo da ${from / 1024} KB)" else "")
+        val http = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.MINUTES)
+            .build()
+        val req = Request.Builder().url(FaceId.SFACE_URL).apply { if (from > 0) header("Range", "bytes=$from-") }.build()
+        val call = http.newCall(req).also { downloadCall = it }
+        if (closed) call.cancel()
+        call.execute().use { r ->
+            if (r.code == 416) { tmp.delete(); throw java.io.IOException("download da rifare da capo") }
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            val append = from > 0 && r.code == 206
+            r.body!!.byteStream().use { input -> java.io.FileOutputStream(tmp, append).use { input.copyTo(it) } }
+        }
+        if (!tmp.renameTo(dest)) throw java.io.IOException("non riesco a salvare ${dest.name}")
+    }
+
+    fun close() {
+        closed = true
+        downloadCall?.cancel()
+        preparer?.interrupt()
+        synchronized(faceLock) { faceId?.close(); faceId = null }
+        synchronized(this) { save() }
+    }
 
     // ------------------------------------------------------------ salvataggio
 
@@ -93,11 +126,11 @@ class Family(private val ctx: Context, settings: Settings, private val events: (
 
     /** Un fotogramma con una persona (thread della fotocamera): al massimo uno al secondo. */
     fun onFrame(frame: () -> Bitmap) {
-        val f = faceId ?: return
         val now = System.currentTimeMillis()
-        if (now - lastFrame < 1000) return
+        if (faceId == null || now - lastFrame < 1000) return
         lastFrame = now
-        onFaces(f.look(frame()))
+        val faces = synchronized(faceLock) { faceId?.look(frame()) } ?: return
+        onFaces(faces)
     }
 
     @Synchronized private fun onFaces(faces: List<FloatArray>) {

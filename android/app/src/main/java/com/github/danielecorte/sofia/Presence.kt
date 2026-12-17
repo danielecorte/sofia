@@ -11,6 +11,8 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.util.Range
 import android.hardware.display.DisplayManager
 import android.media.ImageReader
 import android.os.Handler
@@ -47,6 +49,8 @@ class Presence(
     @Volatile private var running = false
 
     private var sensorOrientation = 270
+    /** Fotogrammi al secondo più bassi che la fotocamera offre: ne servono 2, il resto è CPU e calore sprecati. */
+    private var fpsRange: Range<Int>? = null
     private var prevLuma: ByteArray? = null
     private var lastFrame = 0L
     private var lastDetect = 0L
@@ -98,6 +102,8 @@ class Presence(
         val ch = cm.getCameraCharacteristics(id)
         sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 270
         val front = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        fpsRange = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?.filter { it.lower >= 5 }?.minWithOrNull(compareBy({ it.upper }, { it.lower }))
         val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
         // Il più piccolo almeno 320x240: per vedere una persona nella stanza basta. Per riconoscere i volti serve di più.
         val minW = if (onFrame != null) 640 else 320
@@ -116,9 +122,12 @@ class Presence(
                     override fun onConfigured(s: CameraCaptureSession) {
                         if (!running) { runCatching { s.close() }; return }
                         session = s
-                        val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(r.surface) }
+                        val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                            addTarget(r.surface)
+                            fpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                        }
                         runCatching { s.setRepeatingRequest(req.build(), null, handler) }.onFailure { retryLater() }
-                        Log.i(TAG, "fotocamera accesa (${size.width}x${size.height})")
+                        Log.i(TAG, "fotocamera accesa (${size.width}x${size.height}, ${fpsRange ?: "fps predefiniti"})")
                     }
                     override fun onConfigureFailed(s: CameraCaptureSession) = retryLater()
                 }, handler)
@@ -163,7 +172,7 @@ class Presence(
 
             // 2. persona: subito dopo un movimento, e ogni tanto anche da fermi (chi guarda la TV sul divano si muove poco)
             val recentMotion = now - motionAt < 3000
-            if (dark || now - lastDetect < (if (recentMotion) 700L else 6000L)) return
+            if (dark || now - lastDetect < (if (recentMotion) 1500L else 10_000L)) return
             lastDetect = now
             val deg = rotationDegrees(front)
             val step = if (onFrame != null) 4 else 2 // al modello delle persone basta un'immagine piccola
