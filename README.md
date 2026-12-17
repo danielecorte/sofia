@@ -231,21 +231,57 @@ Home Assistant, anche i suoi calendari sono letti. Gli indirizzi stanno in `cale
   scelto li legge da sola (se non ce ne sono, sta zitta). *"Quali letture hai programmato?"*, *"cancella la seconda"*.
 - *"Avvisami 15 minuti prima di ogni impegno"*: *"Mario, tra 15 minuti: dentista"*.
 
-Le letture programmate stanno in `agenda.json`.
+Le letture programmate stanno in `agenda.json`. Su Android le stesse cose valgono per i calendari del telefono
+(uno o più account Google), e si programmano anche dalle impostazioni dell'app.
 
 ## Rete di sofIA (più dispositivi)
 
-Le sofIA di casa (PC Windows o Linux) si trovano da sole nella stessa rete e si parlano. Si attiva nella
-procedura guidata (*Opzioni → Rete di sofIA*), con lo **stesso codice della casa** su tutte: chi non lo conosce
-non le vede.
+Le sofIA di casa (PC Windows o Linux, tablet Android) si trovano da sole nella stessa rete e si parlano. Si attiva
+nella procedura guidata (*Opzioni → Rete di sofIA*) e sul tablet nelle impostazioni dell'app, con lo **stesso
+codice della casa** su tutte: chi non lo conosce non le vede.
 
 - I documenti che creano si copiano sugli altri dispositivi: *"pianificami in un PDF un giro a Venezia per
-  domenica"* a un PC, poi all'altro *"aprimi il PDF di Venezia"* (funziona anche se il primo nel frattempo è
-  spento, se l'altro l'ha già copiato).
-- *"Di' alla sofia dello studio che la cena è pronta"*: lo legge a voce l'altra.
+  domenica"* al tablet, poi al PC *"aprimi il PDF di Venezia che ho chiesto al tablet"* (funziona anche se il
+  tablet nel frattempo è spento, se il PC l'ha già copiato).
+- *"Di' alla sofia del tablet che la cena è pronta"*: lo legge a voce l'altra.
 
 Usa le porte 8766 (TCP) e 8767 (UDP broadcast). Annunci e richieste sono firmati con il codice, ma non cifrati:
 pensato per la rete di casa. Le copie arrivano in `documenti_rete/` nella cartella dei dati.
+
+## Android
+
+C'è anche una versione per il telefono (Android 8 o successivo), nella cartella `android/`. È un'app a sé:
+non serve il PC (tranne per un modello locale), e usa la stessa scena 3D del desktop.
+
+- **Sta sopra tutte le app** e copre lo schermo, finché non le chiedi di **mostrarti il calendario**,
+  **Home Assistant** o un'altra app: allora la apre e si riduce a una **bolla** trascinabile. Toccala e torna a
+  tutto schermo. Si riduce anche se glielo chiedi («fammi usare il telefono») o dal menu.
+- **Tocca** l'avatar per parlarle, **doppio tocco** per scrivere, **tieni premuto** per il menu (bolla,
+  microfono, impostazioni, chiudi). Con l'*ascolto continuo* si attiva chiamandola per nome.
+- **Lo schermo resta sempre acceso.** Va in standby (schermo nero) se glielo dici («vai in standby») o se la
+  fotocamera frontale non vede nessuno per 10 minuti (regolabile); si riaccende appena vede qualcuno, con il suo
+  nome o con un tocco. Riconosce le persone e ignora gli animali (modello EfficientDet-Lite0, tutto sul tablet:
+  le immagini non si salvano né escono).
+- Sa leggere gli impegni del calendario («cosa ho domani?»), impostare timer, aprire app e comandare la casa
+  con Home Assistant (stesse conferme del desktop per serrature, allarmi, tapparelle...).
+- **Cervello**: Claude, OpenAI o un modello locale sul PC di casa (indirizzo raggiungibile dal telefono,
+  es. `http://192.168.1.10:11434/v1`). La ricerca web c'è solo con Claude.
+- Ascolto e voce sono quelli di Android (riconoscimento vocale e sintesi vocale del telefono).
+- Le chiavi e il token restano nelle preferenze private dell'app.
+- **Avatar**: gli stessi del PC (Sendagaya Shino, Sakurada Fumiriya o un tuo `.vrm`), con lo stesso **editor**
+  (colori, orecchie, coda, corna, testa, sorriso): dall'app sofIA → *Personalizza avatar…*, oppure dal menu
+  dell'avatar. Puoi tenerne più d'uno e passare dall'uno all'altro; ognuno ricorda il suo aspetto.
+
+Al primo avvio: **Concedi i permessi** (comparire sopra le altre app, microfono, calendario, notifiche),
+scegli il cervello, scarica un avatar (o scegli un tuo `.vrm`), poi **Avvia sofIA**.
+
+Compilare l'APK (serve l'SDK di Android e Java 17):
+```bash
+cd frontend && npm ci --omit=dev          # three.js e three-vrm per la scena 3D
+cd ../android && ./gradlew assembleRelease  # risultato in app/build/outputs/apk/release/
+```
+L'APK è firmato con la chiave di debug: va bene per installarlo sul proprio telefono
+(*installa app da origini sconosciute*), non per il Play Store.
 
 ## Configurazione (`config.yaml`)
 
@@ -317,6 +353,15 @@ backend/sofia/
 frontend/
   main.js        finestra trasparente, tray, avvio del backend, procedura guidata
   renderer/      scena 3D, animazioni, labiale, fumetto; setup.* = procedura guidata
+android/         app per il telefono (Kotlin): la stessa scena 3D in una WebView
+  app/src/main/java/.../
+    OverlayService.kt  finestra sopra le altre app, bolla, menu
+    Assistant.kt       ciclo ascolto → cervello → voce (come assistant.py)
+    Brain.kt           Claude, OpenAI, modello locale
+    Tools.kt           calendario, app, timer, Home Assistant
+    MainActivity.kt    impostazioni, permessi, avatar
+    EditorActivity.kt  l'editor dell'avatar del desktop (renderer/editor.*)
+  app/src/main/web/    pagina e ponte verso app.js
 ```
 
 Per avviare il backend da solo (utile per vedere i log): `cd backend && .venv/bin/python -m sofia`,

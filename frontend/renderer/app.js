@@ -527,65 +527,73 @@ function bytesToBase64(bytes) {
 }
 
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  // Su Android il "backend" è l'app stessa: i messaggi passano dal ponte nativo invece che dal WebSocket.
+  if (window.sofia.send) window.sofia.send(msg);
+  else if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
 function connect() {
+  if (window.sofia.onMessage) {
+    window.sofia.onMessage(handleMessage);
+    send({ type: 'hello' });
+    return;
+  }
   ws = new WebSocket(cfg.wsUrl);
   ws.onopen = () => send({ type: 'hello' });
   ws.onclose = () => {
     setState('offline');
     setTimeout(connect, 2000);
   };
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(ev.data);
-    switch (msg.type) {
-      case 'state':
-        setState(msg.state);
-        break;
-      case 'music':
-        syncDance(msg);
-        break;
-      case 'user_text':
-        newTurn = true;
-        showBubble(`Tu: ${msg.text}`, '…', true);
-        break;
-      case 'audio':
-        enqueueAudio(msg);
-        break;
-      case 'emotion':
-        emotion.name = msg.name;
-        emotion.until = performance.now() + 4000;
-        break;
-      case 'tool':
-        if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
-        break;
-      case 'confirm':
-        confirmId = msg.id;
-        newTurn = true;
-        $('confirm').classList.remove('hidden');
-        break;
-      case 'confirm_done':
-        if (confirmId === msg.id) { confirmId = null; $('confirm').classList.add('hidden'); }
-        newTurn = true;
-        break;
-      case 'assistant_done':
-        newTurn = true;
-        break;
-      case 'error':
-        showBubble('', `⚠️ ${msg.message}`, true);
-        break;
-      case 'workspace':
-        $('folder').textContent = msg.name ? `${msg.is_file ? '📄' : '📁'} ${msg.name}` : '';
-        $('folder').title = msg.path || '';
-        break;
-      case 'render_pdf':
-        window.sofia.htmlToPdf(msg.html)
-          .then((pdf) => send({ type: 'pdf_result', id: msg.id, ok: true, pdf: bytesToBase64(pdf) }))
-          .catch((err) => send({ type: 'pdf_result', id: msg.id, ok: false, error: String(err.message || err) }));
-        break;
-    }
-  };
+  ws.onmessage = (ev) => handleMessage(JSON.parse(ev.data));
+}
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'state':
+      setState(msg.state);
+      break;
+    case 'music':
+      syncDance(msg);
+      break;
+    case 'user_text':
+      newTurn = true;
+      showBubble(`Tu: ${msg.text}`, '…', true);
+      break;
+    case 'audio':
+      enqueueAudio(msg);
+      break;
+    case 'emotion':
+      emotion.name = msg.name;
+      emotion.until = performance.now() + 4000;
+      break;
+    case 'tool':
+      if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
+      break;
+    case 'confirm':
+      confirmId = msg.id;
+      newTurn = true;
+      $('confirm').classList.remove('hidden');
+      break;
+    case 'confirm_done':
+      if (confirmId === msg.id) { confirmId = null; $('confirm').classList.add('hidden'); }
+      newTurn = true;
+      break;
+    case 'assistant_done':
+      newTurn = true;
+      break;
+    case 'error':
+      showBubble('', `⚠️ ${msg.message}`, true);
+      break;
+    case 'workspace':
+      $('folder').textContent = msg.name ? `${msg.is_file ? '📄' : '📁'} ${msg.name}` : '';
+      $('folder').title = msg.path || '';
+      break;
+    case 'render_pdf':
+      window.sofia.htmlToPdf(msg.html)
+        .then((pdf) => send({ type: 'pdf_result', id: msg.id, ok: true, pdf: bytesToBase64(pdf) }))
+        .catch((err) => send({ type: 'pdf_result', id: msg.id, ok: false, error: String(err.message || err) }));
+      break;
+  }
 }
 connect();
 
@@ -717,7 +725,7 @@ window.addEventListener('drop', async (e) => {
 });
 
 // Su Windows le zone trasparenti lasciano passare i clic verso il desktop.
-if (cfg.platform !== 'linux') {
+if (cfg.platform !== 'linux' && cfg.platform !== 'android') {
   const gl = renderer.getContext();
   const pixel = new Uint8Array(4);
   let ignoring = false;

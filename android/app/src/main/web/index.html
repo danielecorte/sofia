@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>sofIA</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="android.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/",
+        "@pixiv/three-vrm": "./vendor/three-vrm.module.min.js"
+      }
+    }
+  </script>
+  <script src="bridge.js"></script>
+  <script src="wifi.js" defer></script>
+</head>
+<body class="android">
+  <div id="bubble" class="hidden">
+    <div id="user-line"></div>
+    <div id="bubble-text"></div>
+    <div id="confirm" class="hidden">
+      <button id="btn-yes">Sì</button>
+      <button id="btn-no">No</button>
+    </div>
+  </div>
+  <div id="status"><span id="status-dot"></span><span id="status-text">avvio…</span></div>
+  <div id="folder"></div>
+  <form id="text-form" class="hidden">
+    <input id="text-input" type="text" placeholder="Scrivimi qualcosa…" autocomplete="off" enterkeyhint="send">
+  </form>
+  <canvas id="scene"></canvas>
+  <div id="resize-grip"></div>
+  <div id="hint">Tocca per parlare · doppio tocco per scrivere · tieni premuto per il menu</div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
