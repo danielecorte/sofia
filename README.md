@@ -312,7 +312,10 @@ sudo reboot
 Il chiosco è un'**edizione a parte**: il pacchetto `sofia-chiosco`, con le sue release (tag `chiosco-v…`),
 separate da quelle per il PC (`v…`). Parte sempre a tutto schermo e non si aggiorna da sola. Lo script
 installa cage (mostra un'unica app, senza desktop), l'audio, mpv, yt-dlp, deno, spotifyd e l'ultima sofIA
-chiosco. Poi crea l'utente `sofia` con accesso automatico e impedisce la sospensione. Ogni notte alle 4:30
+chiosco. Poi crea l'utente `sofia` con accesso automatico e impedisce la sospensione. Attiva anche la
+**cancellazione dell'eco** di PipeWire: dal microfono si toglie quello che esce dalle casse (musica e voce di
+sofIA), così lei sente il suo nome anche con la musica alta. Basta un microfono USB da conferenza
+omnidirezionale, senza cancellazione dell'eco sua; le casse si collegano al NUC. Ogni notte alle 4:30
 aggiorna tutto. Al primo avvio compare la procedura guidata: collega una tastiera per inserire la chiave.
 
 Nel chiosco sofIA non apre browser né altre app:

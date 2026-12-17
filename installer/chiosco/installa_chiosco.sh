@@ -15,6 +15,8 @@
 #     il suo account (serve Premium; la prima volta ognuno sceglie il suo dal telefono);
 #   - crea l'utente del chiosco, con accesso automatico sulla console 1, che avvia sofIA sotto cage;
 #     se sofIA si chiude, riparte da sola;
+#   - cancellazione dell'eco di PipeWire: dal microfono si toglie quello che esce dalle casse (musica e voce di
+#     sofIA), così lei sente il suo nome anche con la musica alta, con un microfono USB qualsiasi;
 #   - il PC non va mai in sospensione;
 #   - un timer di systemd aggiorna tutto alle 4:30 e, se sofIA è cambiata, la riavvia.
 # Al primo avvio compare la procedura guidata di sofIA: serve una tastiera per la chiave.
@@ -171,7 +173,7 @@ apt-get update
 apt-get install -y --no-install-recommends \
   ca-certificates curl unzip python3 \
   cage \
-  pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils \
+  pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils pulseaudio-utils libspa-0.2-modules \
   mpv \
   fonts-noto-core fonts-noto-color-emoji \
   libgl1-mesa-dri mesa-vulkan-drivers \
@@ -198,21 +200,59 @@ done
 CASA=$(getent passwd "$UTENTE" | cut -d: -f6)
 
 # Al login sulla console 1 parte cage con sofIA; quando si chiude, la shell esce e getty la fa ripartire.
+# Il blocco sta in un file a parte, riscritto a ogni esecuzione dello script: .bash_profile lo richiama soltanto.
+AVVIO="$CASA/.sofia-chiosco.sh"
+cat > "$AVVIO" <<'FINE'
+# Avvio del chiosco di sofIA (scritto da installa_chiosco.sh: le modifiche si perdono alla prossima esecuzione).
+if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  mkdir -p "$HOME/.cache"
+  # sofIA ascolta dal microfono senza eco (pipewire.conf.d/60-sofia-eco.conf), appena PipeWire è pronto.
+  for i in 1 2 3 4 5 6 7 8 9 10; do pactl set-default-source sofia-microfono 2>/dev/null && break; sleep 1; done
+  cage -d -s -- sofia-chiosco >> "$HOME/.cache/sofia-chiosco.log" 2>&1
+  sleep 3
+  exit
+fi
+FINE
 MARK="# --- chiosco sofIA ---"
 PROFILE="$CASA/.bash_profile"
 touch "$PROFILE"
 if ! grep -q "$MARK" "$PROFILE"; then
-  cat >> "$PROFILE" <<EOF
-$MARK
-if [ "\$(tty)" = /dev/tty1 ] && [ -z "\${WAYLAND_DISPLAY:-}" ]; then
-  mkdir -p "\$HOME/.cache"
-  cage -d -s -- sofia-chiosco >> "\$HOME/.cache/sofia-chiosco.log" 2>&1
-  sleep 3
-  exit
+  printf '%s\n. "$HOME/.sofia-chiosco.sh"\n' "$MARK" >> "$PROFILE"
 fi
-EOF
-fi
-chown "$UTENTE:" "$PROFILE"
+chown "$UTENTE:" "$PROFILE" "$AVVIO"
+
+# Cancellazione dell'eco (PipeWire, algoritmo WebRTC). In «monitor.mode» il riferimento è tutto quello che va
+# alle casse predefinite: la musica e la voce di sofIA si tolgono dal microfono senza instradare niente a mano.
+# sofIA registra dalla sorgente «sofia-microfono» (la predefinita): il microfono ripulito.
+# Il controllo automatico del guadagno resta spento: alzerebbe e abbasserebbe il volume sotto i piedi al VAD.
+mkdir -p "$CASA/.config/pipewire/pipewire.conf.d"
+cat > "$CASA/.config/pipewire/pipewire.conf.d/60-sofia-eco.conf" <<FINE
+context.modules = [
+  { name = libpipewire-module-echo-cancel
+    args = {
+      library.name = aec/libspa-aec-webrtc
+      monitor.mode = true
+      aec.args = {
+        webrtc.high_pass_filter = true
+        webrtc.noise_suppression = true
+        webrtc.gain_control = false
+        webrtc.voice_detection = false
+        webrtc.transient_suppression = false
+      }
+      capture.props = {
+        node.name = "sofia-microfono-grezzo"
+        node.passive = true
+      }
+      source.props = {
+        node.name = "sofia-microfono"
+        node.description = "Microfono di sofIA (senza eco)"
+        priority.session = 3000
+      }
+    }
+  }
+]
+FINE
+chown -R "$UTENTE:" "$CASA/.config/pipewire"
 
 # spotifyd lo avvia sofIA: un dispositivo «sofIA (nome)» per ogni persona che collega il suo Spotify.
 # Un vecchio servizio fisso (prime versioni dello script) terrebbe occupato l'audio: via.
@@ -269,6 +309,7 @@ Al primo avvio compare la procedura guidata: collega una tastiera per inserire l
 Spotify: ognuno dice a sofIA «collega il mio Spotify» (serve il Client ID in config.yaml, vedi il README),
 poi dal suo telefono sceglie una volta il dispositivo «sofIA (il suo nome)».
   - registro di sofIA:      $CASA/.cache/sofia-chiosco.log
+  - microfono senza eco:    sorgente «sofia-microfono» (pactl list short sources)
   - per riavviare sofIA:    sudo systemctl restart getty@tty1
   - per tornare al terminale: Ctrl+Alt+F2
   - per aggiornare adesso:  sudo $SCRIPT_INSTALLATO --aggiorna

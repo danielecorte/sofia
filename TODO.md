@@ -50,7 +50,10 @@ Da provare sul NUC (Debian 13 senza desktop):
 - la musica da YouTube (mpv, yt-dlp, deno) e la barra del brano;
 - Spotify: l'app su developer.spotify.com, «collega il mio Spotify» nel pannello, i dispositivi «sofIA (nome)»
   di spotifyd scelti dal telefono, due account con voci diverse, la musica abbassata mentre parla;
-- l'aggiornamento notturno (`sofia-chiosco --aggiorna`).
+- l'aggiornamento notturno (`sofia-chiosco --aggiorna`);
+- la cancellazione dell'eco di PipeWire (`60-sofia-eco.conf`): con un microfono USB vero e la musica alta,
+  sofIA sente il suo nome? Se il microfono non viene preso o sente poco, provare `node.passive = false` o un
+  volume di ingresso diverso (`wpctl set-volume`).
 Sul PC: Spotify con l'app desktop come dispositivo.
 
 ## Altro
