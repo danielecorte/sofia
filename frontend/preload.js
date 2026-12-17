@@ -17,4 +17,5 @@ contextBridge.exposeInMainWorld('sofia', {
   focusInput: () => ipcRenderer.send('focus-input'),
   onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),
   onTray: (cb) => ipcRenderer.on('tray', (_e, action) => cb(action)),
+  cameraState: (on) => ipcRenderer.send('camera-state', on),
 });

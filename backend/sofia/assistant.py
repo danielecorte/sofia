@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import queue
+import random
 import re
 import threading
 import time
@@ -13,8 +14,9 @@ from typing import Callable
 
 from .audio import NO_AUDIO_MESSAGE, TOO_LOUD_MESSAGE, Microphone, UtteranceRecorder
 from .llm import create_brain
+from .mood import Mood
 from .stt import Transcriber
-from .tools import ToolBox
+from .tools import Tool, ToolBox, _obj
 from .tts import Speaker
 from .wakeword import _normalize, create_wake_word
 
@@ -74,7 +76,10 @@ class SpeechPipeline:
         self.buffer += delta
         # Estrai i tag di emozione completi.
         for m in TAG_RE.finditer(self.buffer):
-            self.a.send({"type": "emotion", "name": EMOTIONS[m.group(1).lower()]})
+            name = EMOTIONS[m.group(1).lower()]
+            self.a.send({"type": "emotion", "name": name})
+            if self.a.mood:
+                self.a.mood.on_emotion(name)
         self.buffer = TAG_RE.sub("", self.buffer)
         # Non spezzare un tag ancora incompleto ("[feli").
         cut_limit = self.buffer.rfind("[") if "[" in self.buffer and "]" not in self.buffer[self.buffer.rfind("["):] else len(self.buffer)
@@ -140,7 +145,17 @@ class Assistant:
         self.wake_requested = False
         self.texts: list[str] = []
         self.announcements: list[str] = []
+        self.spontaneous: list[dict] = []  # cose che fa di sua iniziativa: saluti, chiedere il nome
         self.state = "idle"
+        self.personality = cfg["personality"]
+        self.mood = Mood(cfg["assistant"].get("gender", "female")) if self.personality.get("enabled", True) else None
+        self.family = None
+        if cfg["family"].get("enabled", True):
+            from .family import Family
+
+            self.family = Family(cfg, self.inbox.put)
+        self._mood_sent = 0.0
+        self.heard_audio = None
 
         print("[assistente] caricamento modelli...")
         self.mic = Microphone(cfg["audio"]["input_device"])
@@ -156,7 +171,10 @@ class Assistant:
         self.tts = Speaker(cfg)
         self.toolbox = ToolBox(cfg, announce=lambda text: self.inbox.put({"type": "announce", "text": text}))
         self.toolbox.render_pdf = self.render_pdf
+        if self.family:
+            self._add_family_tools()
         self.brain = create_brain(cfg, self.toolbox)
+        self.brain.extra_context = self._extra_context
         print(f"[assistente] pronta! Strumenti: {', '.join(self.toolbox.tools) or 'nessuno'}")
 
     # -------------------------------------------------------------- messaggi dalla UI
@@ -195,6 +213,19 @@ class Assistant:
                 self.send({"type": "state", "state": self.state})
                 self.send({"type": "info", "name": self.cfg["assistant"]["name"]})
                 self._send_workspace()
+                self._send_mood()
+                if self.family:
+                    self.send({"type": "camera", "enabled": self.family.camera_on})
+            elif kind == "camera" and self.family:
+                # Accendere la webcam può voler dire scaricare i modelli: non bloccare il ciclo.
+                threading.Thread(target=self.family.set_camera, args=(bool(msg.get("enabled")),), daemon=True).start()
+            elif kind == "camera_state":
+                self.send({"type": "camera", "enabled": bool(msg.get("enabled"))})
+                if msg.get("error"):
+                    self.send({"type": "error", "message": msg["error"]})
+            elif kind in ("person_arrived", "stranger", "presence"):
+                if len(self.spontaneous) < 5:
+                    self.spontaneous.append(msg)
             elif kind == "workspace":
                 self._set_workspace(str(msg.get("path", "")))
             elif kind == "pdf_result":
@@ -291,29 +322,50 @@ class Assistant:
 
     # -------------------------------------------------------------- conversazione
 
-    def listen(self, timeout: float) -> str | None:
+    def listen(self, timeout: float) -> tuple[str | None, object]:
+        """Ascolta una frase: (testo, audio), oppure (None, None) se nessuno ha parlato."""
         self.set_state("listening")
         audio = self.recorder.record(timeout, should_abort=lambda: (self._drain_inbox(), self.stop_requested.is_set())[1])
         if audio is None:
-            return None
+            return None, None
         self.set_state("thinking")
         text = self.stt.transcribe(audio)
         if not text:
             print(f"[ascolto] {len(audio) / 16000:.1f}s di audio, nessuna parola riconosciuta")
-        return text or None
+        return text or None, audio
 
-    def converse(self, text: str):
+    def converse(self, text: str, audio=None, spontaneous: bool = False):
+        """Un turno: la frase dell'utente (audio = la sua voce, None se scritta) oppure, se spontaneous,
+        un evento a cui reagire di sua iniziativa (un saluto, una persona nuova davanti alla webcam)."""
         self.stop_requested.clear()
-        print(f"[tu] {text}")
-        self.send({"type": "user_text", "text": text})
+        if self.family and not spontaneous:
+            who = self.family.identify(audio)
+            if who.person or who.new:
+                print(f"[famiglia] parla: {who.person.name if who.person else 'persona nuova'} ({who.how})")
+        person = self.family.person_key() if self.family else ""
+        if spontaneous:
+            print(f"[iniziativa] {text}")
+        else:
+            print(f"[tu] {text}")
+            self.send({"type": "user_text", "text": text})
+            if self.mood:
+                self.mood.on_user_text(text, person)
         self.set_state("thinking")
         pipeline = SpeechPipeline(self)
+        tools_used = 0
+        failed = False
+
+        def on_tool(name: str):
+            nonlocal tools_used
+            tools_used += 1
+            self.send({"type": "tool", "name": name})
+
         try:
             self.brain.reply(
                 text,
                 on_text=pipeline.feed,
                 ask_confirmation=lambda q: (pipeline.drain(), self.ask_confirmation(q))[1],
-                on_tool=lambda name: self.send({"type": "tool", "name": name}),
+                on_tool=on_tool,
                 should_stop=self.stop_requested.is_set,
             )
         except Exception as e:  # noqa: BLE001
@@ -321,22 +373,122 @@ class Assistant:
             if spoken is None:
                 raise
             print(f"[llm] {type(e).__name__}: {e}")
+            failed = True
             pipeline.feed(spoken)
         finally:
             pipeline.flush()
             self.send({"type": "assistant_done"})
+            if self.mood:
+                # remember_person può aver appena dato un nome a chi parlava: l'affetto va a lui o lei.
+                person = self.family.person_key() if self.family else ""
+                self.mood.on_turn(person, tools_used, failed)
+                self._send_mood()
         self.wait_playback()
 
-    def conversation(self, first_text: str | None = None):
-        """Una conversazione: la prima frase, poi eventuali seguiti senza wake word."""
-        text = first_text or self.listen(self.cfg["audio"]["start_timeout_s"])
+    def conversation(self, first_text: str | None = None, first_audio=None, event: str | None = None):
+        """Una conversazione: la prima frase (o un evento a cui reagire), poi i seguiti senza wake word."""
         follow_up = float(self.cfg["assistant"].get("follow_up_seconds", 0))
+        if event is not None:
+            self.converse(event, spontaneous=True)
+            # Dopo un saluto o una domanda lascia il tempo di rispondere, anche se i seguiti sono spenti.
+            text, audio = (None, None) if self.stop_requested.is_set() or not self.mic.enabled else self.listen(max(follow_up, 7))
+        elif first_text:
+            text, audio = first_text, first_audio
+        else:
+            text, audio = self.listen(self.cfg["audio"]["start_timeout_s"])
         while text:
-            self.converse(text)
+            self.converse(text, audio)
             if self.stop_requested.is_set() or follow_up <= 0 or not self.mic.enabled:
                 break
-            text = self.listen(follow_up)
+            text, audio = self.listen(follow_up)
         self.set_state("idle")
+
+    # -------------------------------------------------------------- personalità e famiglia
+
+    def _extra_context(self) -> str:
+        """Per il contesto di ogni turno: chi parla, chi c'è davanti alla webcam, l'umore."""
+        parts = []
+        if self.family:
+            parts.append(self.family.describe())
+        if self.mood:
+            parts.append(self.mood.describe(self.family.person_key() if self.family else "",
+                                            self.family.person_name() if self.family else ""))
+        return " ".join(p for p in parts if p)
+
+    def _send_mood(self):
+        if self.mood:
+            self.send(self.mood.ui_state(self.family.person_key() if self.family else ""))
+            self._mood_sent = time.monotonic()
+
+    def _add_family_tools(self):
+        fam = self.family
+
+        def forget(name: str) -> str:
+            text, pid = fam.forget(name)
+            if pid and self.mood:
+                self.mood.forget(pid)
+            return text
+
+        self.toolbox._add(Tool(
+            "remember_person",
+            "Ricorda una persona di casa: associa il nome alla voce di chi ti sta parlando adesso e al volto di chi "
+            "è davanti alla webcam. Usalo quando una persona nuova ti dice come si chiama, o quando qualcuno ti "
+            "corregge sul suo nome.",
+            _obj({"name": {"type": "string", "description": "Il nome della persona, es. «Marco»"}}, ["name"]),
+            fam.remember,
+        ))
+        self.toolbox._add(Tool(
+            "forget_person",
+            "Dimentica una persona di casa: cancella il nome e le impronte di voce e volto. Solo se te lo chiedono.",
+            _obj({"name": {"type": "string", "description": "Il nome della persona da dimenticare"}}, ["name"]),
+            forget,
+            confirm=lambda a: f"Vuoi davvero che dimentichi {a['name']}?",
+        ))
+
+    def _quiet_now(self) -> bool:
+        start, end = (self.personality.get("quiet_hours") or [23, 7])[:2]
+        h = time.localtime().tm_hour
+        return (start <= h or h < end) if start > end else (start <= h < end)
+
+    def _next_spontaneous(self) -> str | None:
+        """Il prossimo evento a cui reagire di sua iniziativa, già scritto per il modello (o None)."""
+        msg = self.spontaneous.pop(0)
+        if not self.mic.enabled or self._quiet_now():
+            return None
+        kind = msg.get("type")
+        fam = self.family
+        if kind == "stranger" and fam:
+            if not fam.stranger_visible(msg["id"]):
+                return None
+            fam.set_current(stranger_id=msg["id"])
+            hint = (f" Potrebbe essere {fam.owner}, che ti ha installata: chiediglielo." if fam.owner_unknown()
+                    else " Salutala e chiedile come si chiama, in una frase breve.")
+            return ("(Evento, non è l'utente che scrive: davanti alla webcam è comparsa una persona che non hai mai "
+                    f"visto.{hint} Quando ti dice il nome usa remember_person.)")
+        if not self.mood or not self.personality.get("proactive", True):
+            return None
+        if kind == "person_arrived" and fam:
+            pid = msg["id"]
+        elif kind == "presence" and not (fam and fam.camera_on):
+            # Senza webcam non sa chi è tornato: pensa a chi le ha parlato per ultimo.
+            pid = (fam.person_key() if fam else "") or max(self.mood.last_talk, key=self.mood.last_talk.get, default="")
+        else:
+            return None
+        hours = self.mood.hours_since(pid)
+        if hours is None or hours < float(self.personality.get("greet_after_hours", 3)):
+            return None
+        self.mood.on_greet(pid)  # anche se poi non saluta: non ritentare a ogni movimento
+        if random.random() > 0.35 + self.mood.affection_for(pid):  # più affetto, più spesso
+            return None
+        if fam:
+            fam.set_current(person_id=pid)
+        name = fam.name_of(pid) if fam else ""
+        away = (f"da circa {round(hours)} ore" if hours < 20 else "da ieri" if hours < 40
+                else f"da {round(hours / 24)} giorni")
+        who = name or "L'utente"
+        return (f"(Evento, non è l'utente che scrive: {who} è di nuovo davanti al computer e non vi sentite {away}. "
+                "Salutalo di tua iniziativa con una frase breve e naturale, come ti senti adesso; "
+                "non chiedere se ha bisogno di aiuto.)")
 
     def _check_mic(self):
         """Avvisa una volta se la scheda audio smette di mandare blocchi (non: se c'è silenzio)."""
@@ -362,6 +514,8 @@ class Assistant:
             try:
                 self._drain_inbox()
                 self._check_mic()
+                if self.mood and time.monotonic() - self._mood_sent > 60:
+                    self._send_mood()  # l'energia cambia con l'ora del giorno
                 if self.announcements:
                     self.stop_requested.clear()
                     self.send({"type": "emotion", "name": "surprised"})
@@ -375,6 +529,11 @@ class Assistant:
                 elif self.wake_requested:
                     self.wake_requested = False
                     self.conversation()
+                elif self.spontaneous:
+                    event = self._next_spontaneous()
+                    if event:
+                        self.mic.clear()
+                        self.conversation(event=event)
                 else:
                     frame = self.mic.read(timeout=0.1)
                     event = self.wake.process(frame) if frame is not None and self.mic.enabled else None
@@ -388,7 +547,7 @@ class Assistant:
                             command = self.stt.transcribe(event.audio) or None
                         if command is None:
                             self.send({"type": "emotion", "name": "happy"})
-                        self.conversation(first_text=command)
+                        self.conversation(first_text=command, first_audio=event.audio)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
                 self.set_state("idle")

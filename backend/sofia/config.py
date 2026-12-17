@@ -23,6 +23,20 @@ DEFAULTS: dict[str, Any] = {
         "reset_after_minutes": 30,
         "max_history_turns": 30,
     },
+    "personality": {
+        "enabled": True,           # umore che cambia nel tempo (energia, buonumore, affetto)
+        "proactive": True,         # saluta per prima chi torna dopo un po'
+        "greet_after_hours": 3,    # dopo quante ore di assenza saluta
+        "quiet_hours": [23, 7],    # di notte non prende l'iniziativa
+    },
+    "family": {
+        "enabled": True,           # riconosce le persone di casa (dati solo su questo PC)
+        "voice": True,             # dalla voce
+        "camera": False,           # dal volto, con la webcam (si accende dal menu dell'avatar)
+        "camera_device": 0,
+        "voice_threshold": 0.5,    # somiglianza minima 0-1 per riconoscere una voce
+        "face_threshold": 0.4,     # somiglianza minima 0-1 per riconoscere un volto
+    },
     "wake_word": {
         "engine": "whisper",
         "words": ["aiko"],

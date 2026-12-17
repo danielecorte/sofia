@@ -101,6 +101,7 @@ class Brain:
         self.toolbox = toolbox
         self.history: list[dict] = []
         self.last_activity = time.time()
+        self.extra_context: Callable[[], str] = lambda: ""  # umore e persone (dall'assistente)
         a = cfg["assistant"]
 
         self.system = SYSTEM_TEMPLATE.format(
@@ -116,6 +117,14 @@ class Brain:
                 else "[felice] [triste] [arrabbiata] [sorpresa] [rilassata] [neutra]"
             ),
         )
+        if cfg.get("personality", {}).get("enabled", True):
+            from .mood import prompt as mood_prompt
+
+            self.system += mood_prompt(a.get("gender", "female"))
+        if "remember_person" in toolbox.tools:
+            from .family import PROMPT as FAMILY_PROMPT
+
+            self.system += FAMILY_PROMPT
         if "ha_call_service" in toolbox.tools:
             self.system += HOME_ASSISTANT_PROMPT
         if "web_search" in toolbox.tools:
@@ -140,7 +149,9 @@ class Brain:
 
     def _context(self) -> str:
         now = dt.datetime.now().strftime("%A %d %B %Y, ore %H:%M")
-        return f"Ora attuale: {now}. Cartella di lavoro: {self.toolbox.workspace.describe()}."
+        text = f"Ora attuale: {now}. Cartella di lavoro: {self.toolbox.workspace.describe()}."
+        extra = self.extra_context()
+        return f"{text} {extra}" if extra else text
 
     def reply(
         self,

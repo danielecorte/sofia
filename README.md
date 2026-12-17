@@ -234,6 +234,34 @@ Home Assistant, anche i suoi calendari sono letti. Gli indirizzi stanno in `cale
 Le letture programmate stanno in `agenda.json`. Su Android le stesse cose valgono per i calendari del telefono
 (uno o più account Google), e si programmano anche dalle impostazioni dell'app.
 
+## Umore e persone di casa
+
+**Umore.** sofIA ha un umore che cambia nel tempo:
+- **Energia:** è più vivace a metà mattina e nel pomeriggio, più stanca la sera e dopo tante richieste di fila.
+- **Buonumore:** sale con i ringraziamenti e le risposte allegre, scende con gli errori e le offese, e col tempo
+  torna normale.
+- **Affetto:** ce n'è uno per ogni persona e cresce piano parlando insieme nei giorni.
+
+L'umore si sente nel tono delle risposte (non rifiuta mai di aiutare) e si vede sull'avatar: un filo di sorriso o
+di tristezza, gli occhi stanchi e il respiro più lento. Non costa chiamate in più al modello. Se torni al PC dopo
+qualche ora a volte ti saluta per prima, più spesso se ti è affezionata (mai dalle 23 alle 7). Lo stato è in
+`umore.json` nella cartella dei dati.
+
+**Persone di casa.** Riconosce chi le parla:
+- **dalla voce:** sempre, se `family.voice` è attivo;
+- **dal volto:** se accendi *Webcam: riconosci le persone* nel menu dell'avatar.
+
+Quando sente una voce nuova, o vede un volto nuovo davanti alla webcam, chiede *"come ti chiami?"* e da lì in
+poi chiama per nome chi le parla. *"Non sono Marco, sono Luca"* corregge l'errore; *"dimentica Luca"* cancella
+quella persona (chiede conferma). La prima volta, se nella procedura guidata hai scritto il tuo nome, ti chiede se
+sei tu.
+
+Tutto avviene su questo PC. In `famiglia/persone.json`, nella cartella dei dati, ci sono solo i nomi e le
+impronte numeriche di voce e volto: niente registrazioni né foto. Al modello arrivano solo i nomi. La webcam
+guarda un fotogramma al secondo e la sua spia resta accesa finché il riconoscimento è attivo. I modelli
+(WeSpeaker per la voce, YuNet e SFace di OpenCV per il volto, ~65 MB) si scaricano la prima volta in
+`models/famiglia/`. Le impostazioni sono nelle sezioni `personality:` e `family:` di `config.yaml`.
+
 ## Rete di sofIA (più dispositivi)
 
 Le sofIA di casa (PC Windows o Linux, tablet Android) si trovano da sole nella stessa rete e si parlano. Si attiva
@@ -347,6 +375,10 @@ backend/sofia/
   llm.py         il cervello (Claude, OpenAI, locale): streaming e ciclo dei tool
   websearch.py   ricerca web per OpenAI e modelli locali (DuckDuckGo o SearXNG)
   tools.py       azioni sul PC
+  mood.py        umore: energia, buonumore, affetto per persona
+  family.py      persone di casa: chi parla, nomi, impronte
+  voiceid.py     impronta della voce (WeSpeaker, ONNX)
+  faces.py       webcam: volti (OpenCV YuNet + SFace)
   tts.py         voce (Kokoro o Piper)
   workspace.py   cartella di lavoro: file, comandi, documenti, presentazioni
   server.py      WebSocket verso l'avatar

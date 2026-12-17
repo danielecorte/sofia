@@ -106,12 +106,24 @@ async function loadDefaultModel() {
 let state = 'offline';
 let mouthLevel = 0;
 const emotion = { name: 'neutral', weight: 0, until: 0 };
+// Umore dal backend: energia 0-1, buonumore -1..1. "shown" lo segue piano, per non cambiare a scatti.
+const mood = { energy: 0.6, cheer: 0.25, shown: { energy: 0.6, cheer: 0.25 } };
+let breath = 0; // fase del respiro: più lento quando è stanca
 let blinkTimer = 2 + Math.random() * 3;
 let blinkPhase = -1;
 let cursor = null;
 let thinkMouth = 0;
 
-window.sofia.onCursor((p) => (cursor = p));
+// Il cursore torna a muoversi dopo un bel po' di immobilità: forse l'utente è tornato al PC.
+let cursorMovedAt = performance.now();
+window.sofia.onCursor((p) => {
+  if (cursor && (Math.abs(p.x - cursor.x) > 2 || Math.abs(p.y - cursor.y) > 2)) {
+    const now = performance.now();
+    if (now - cursorMovedAt > 15 * 60 * 1000) send({ type: 'presence' });
+    cursorMovedAt = now;
+  }
+  cursor = p;
+});
 
 // Nelle ossa "normalizzate" dei modelli VRM 0.x gli assi X e Z sono invertiti rispetto ai
 // VRM 1.0 (il modello guarda verso -Z): le rotazioni su X e Z vanno capovolte.
@@ -328,9 +340,13 @@ function animate() {
     // Respiro e oscillazione leggera.
     const spine = bone('spine'), chest = bone('chest') || bone('upperChest'), neck = bone('neck'), head = bone('head');
     const dw = dance.weight, dside = Math.sin(Math.PI * dance.beat);
-    if (spine) spine.rotation.set(Math.sin(t * 1.6) * 0.015 * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07 - dside * 0.1 * dw,
+    mood.shown.energy += (mood.energy - mood.shown.energy) * Math.min(1, dt * 0.5);
+    mood.shown.cheer += (mood.cheer - mood.shown.cheer) * Math.min(1, dt * 0.5);
+    const tired = Math.max(0, 0.55 - mood.shown.energy) / 0.5; // 0 = riposata, ~1 = stanchissima
+    breath += dt * 1.6 * (1 - 0.35 * tired);
+    if (spine) spine.rotation.set(Math.sin(breath) * 0.015 * (1 + 0.6 * tired) * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07 - dside * 0.1 * dw,
       (Math.sin(t * 0.7) * 0.02 - dside * 0.1 * dw) * f);
-    if (chest) chest.rotation.x = Math.sin(t * 1.6 + 0.5) * 0.02 * f;
+    if (chest) chest.rotation.x = Math.sin(breath + 0.5) * 0.02 * f;
 
     // Testa: inclinata quando ascolta, "pensierosa" quando pensa, annuisce quando parla.
     let tiltZ = 0, tiltX = 0;
@@ -338,6 +354,7 @@ function animate() {
     else if (state === 'thinking') { tiltZ = -0.16 + Math.sin(t * 0.9) * 0.03; tiltX = -0.12; }
     else if (state === 'speaking') { tiltX = beat.nod * 0.06 + Math.sin(t * 1.7) * 0.02; tiltZ = gesture.lean * -0.04; }
     tiltX += (0.5 + 0.5 * Math.cos(2 * Math.PI * dance.beat)) * 0.1 * dw;   // la testa va a tempo
+    if (state === 'idle') tiltX += 0.06 * tired;                               // stanca: testa un po' giù
     tiltZ += dside * 0.1 * dw;
     if (head) {
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, tiltZ * f, 0.08);
@@ -364,16 +381,24 @@ function animate() {
       blinkTimer -= dt;
       if (blinkTimer <= 0 && blinkPhase < 0) blinkPhase = 0;
       if (blinkPhase >= 0) {
-        blinkPhase += dt / 0.15;
+        blinkPhase += dt / (0.15 + 0.12 * tired);  // stanca: palpebre più lente
         em.setValue('blink', Math.sin(Math.min(blinkPhase, 1) * Math.PI));
-        if (blinkPhase >= 1) { blinkPhase = -1; blinkTimer = 2 + Math.random() * 4; em.setValue('blink', 0); }
+        if (blinkPhase >= 1) { blinkPhase = -1; blinkTimer = (2 + Math.random() * 4) * (1 - 0.4 * tired); em.setValue('blink', 0); }
       }
       // Emozioni (si dissolvono dopo qualche secondo).
       const now = performance.now();
       const target = now < emotion.until ? 1 : 0;
       emotion.weight = THREE.MathUtils.lerp(emotion.weight, target, 0.06);
+      // Sotto le emozioni del momento c'è l'umore: un filo di sorriso, un po' di tristezza, occhi stanchi.
+      const calm = 1 - emotion.weight;
+      const base = {
+        happy: Math.max(0, mood.shown.cheer - 0.2) * 0.35,
+        sad: Math.max(0, -mood.shown.cheer - 0.1) * 0.4,
+        relaxed: tired * 0.35,
+      };
       for (const name of ['happy', 'sad', 'angry', 'surprised', 'relaxed']) {
-        em.setValue(name, name === emotion.name ? emotion.weight * 0.8 : 0);
+        const now = name === emotion.name ? emotion.weight * 0.8 : 0;
+        em.setValue(name, Math.max(now, (base[name] || 0) * calm));
       }
       // Sorriso a riposo scelto nell'editor (le emozioni lo sostituiscono mentre durano).
       if (look.smile && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, look.smile * (1 - emotion.weight * 2)));
@@ -566,6 +591,13 @@ function handleMessage(msg) {
       emotion.name = msg.name;
       emotion.until = performance.now() + 4000;
       break;
+    case 'mood':
+      mood.energy = Number(msg.energy) || 0;
+      mood.cheer = Number(msg.cheer) || 0;
+      break;
+    case 'camera':
+      window.sofia.cameraState?.(!!msg.enabled);
+      break;
     case 'tool':
       if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
       break;
@@ -690,6 +722,8 @@ window.sofia.onTray((action) => {
   else if (action === 'stop') { stopAudio(); send({ type: 'stop' }); }
   else if (action === 'mic-on') send({ type: 'mic', enabled: true });
   else if (action === 'mic-off') send({ type: 'mic', enabled: false });
+  else if (action === 'cam-on') send({ type: 'camera', enabled: true });
+  else if (action === 'cam-off') send({ type: 'camera', enabled: false });
 });
 
 // Trascina un .vrm sulla finestra per cambiare avatar.

@@ -35,6 +35,7 @@ let backend = null;
 let quitting = false;
 let cursorTimer = null;
 let micOn = true;
+let camOn = false; // webcam per riconoscere le persone (lo stato vero arriva dal backend)
 
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 
@@ -249,6 +250,12 @@ function buildMenu() {
       type: 'checkbox',
       checked: micOn,
       click: (item) => { micOn = item.checked; win.webContents.send('tray', micOn ? 'mic-on' : 'mic-off'); },
+    },
+    {
+      label: 'Webcam: riconosci le persone',
+      type: 'checkbox',
+      checked: camOn,
+      click: (item) => { camOn = item.checked; updateTray(); win.webContents.send('tray', camOn ? 'cam-on' : 'cam-off'); },
     },
     { label: 'Dimensione originale', click: () => resizeAvatar(640) },
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
@@ -737,6 +744,7 @@ ipcMain.on('ignore-mouse', (e, ignore) => {
 });
 
 ipcMain.on('context-menu', (e) => { if (fromAvatar(e)) buildMenu().popup({ window: win }); });
+ipcMain.on('camera-state', (e, on) => { if (fromAvatar(e)) { camOn = !!on; updateTray(); } });
 
 ipcMain.on('focus-input', (e) => {
   if (!fromAvatar(e)) return;

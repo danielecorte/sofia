@@ -13,6 +13,19 @@ assistant:
   reset_after_minutes: 30      # dimentica la conversazione dopo N minuti di inattività
   max_history_turns: 30
 
+personality:
+  enabled: true                # umore che cambia nel tempo: energia, buonumore e affetto per ogni persona
+  proactive: true              # saluta per prima chi torna dopo un po' di assenza
+  greet_after_hours: 3
+  quiet_hours: [23, 7]         # dalle 23 alle 7 non prende l'iniziativa
+
+family:
+  enabled: true                # riconosce le persone di casa; a chi non conosce chiede il nome
+  voice: true                  # dalla voce
+  camera: false                # dal volto con la webcam (si accende anche dal menu dell'avatar)
+  camera_device: 0
+  # Impronte di voce e volto restano solo su questo PC (cartella famiglia/ accanto a config.yaml).
+
 wake_word:
   engine: "whisper"            # "whisper" (qualsiasi nome, subito) oppure "openwakeword" (modello addestrato)
   words: ["sofia"]             # parole che la attivano: dille all'inizio o alla fine della frase
