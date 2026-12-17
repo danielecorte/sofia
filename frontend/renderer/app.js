@@ -419,6 +419,32 @@ function animate() {
 }
 animate();
 
+// Ritratto della sola testa, quadrato e con lo sfondo trasparente (la bolla di Android). Si disegna un fotogramma
+// con la camera sul viso e subito dopo quello normale: lo schermo mostra solo l'ultimo, quindi non si vede niente.
+const portraitCam = new THREE.PerspectiveCamera(20, 1, 0.05, 20);
+window.__sofiaPortrait = (size = 192) => {
+  if (!vrm) return '';
+  const head = bone('head').getWorldPosition(new THREE.Vector3());
+  const top = headTop(vrm, look);
+  const h = Math.max(0.12, top - head.y);           // dall'attacco della testa alla cima dei capelli
+  const centerY = head.y + h * 0.3;
+  const frameH = h * 1.75;
+  const dist = frameH / 2 / Math.tan(THREE.MathUtils.degToRad(portraitCam.fov / 2));
+  const el = renderer.domElement;
+  portraitCam.aspect = el.width / el.height;
+  portraitCam.updateProjectionMatrix();
+  portraitCam.position.set(head.x, centerY, head.z + dist);
+  portraitCam.lookAt(head.x, centerY, head.z);
+  portraitCam.updateMatrixWorld();
+  renderer.render(scene, portraitCam);
+  const out = document.createElement('canvas');
+  out.width = out.height = size;
+  const side = Math.min(el.width, el.height);
+  out.getContext('2d').drawImage(el, (el.width - side) / 2, (el.height - side) / 2, side, side, 0, 0, size, size);
+  renderer.render(scene, camera);
+  return out.toDataURL('image/png');
+};
+
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;

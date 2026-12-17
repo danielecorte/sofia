@@ -1,10 +1,17 @@
-/* L'editor del desktop su un telefono in verticale: anteprima sopra, controlli sotto. */
+/* L'editor del desktop sul tablet: in orizzontale come sul desktop (anteprima a sinistra, controlli a destra),
+   in verticale anteprima sopra e controlli sotto. */
 html, body { height: 100%; }
 body { font-size: 16px; -webkit-tap-highlight-color: transparent; }
 header { padding: 12px 16px 8px; }
 header h1 { font-size: 19px; }
-#layout { flex-direction: column; }
-#preview { flex: 0 0 42vh; border-right: 0; border-bottom: 1px solid #e6dbe2; touch-action: none; }
+#preview { min-width: 0; min-height: 0; touch-action: none; }
+/* La tela sta dentro l'anteprima senza darle una misura: altrimenti la allarga e schiaccia i controlli. */
+#view { position: absolute; inset: 0; }
+#panel { min-width: 0; min-height: 0; }
+@media (orientation: portrait) {
+  #layout { flex-direction: column; }
+  #preview { flex: 0 0 42vh; border-right: 0; border-bottom: 1px solid #e6dbe2; }
+}
 #panel { padding: 10px 16px 20px; }
 .part { flex-wrap: wrap; row-gap: 6px; }
 .part .name { flex: 1 0 100%; }
@@ -12,7 +19,7 @@ header h1 { font-size: 19px; }
 .swatches span { width: 26px; height: 26px; }
 .part input[type=color], .extras input[type=color] { width: 52px; height: 36px; }
 .part button { padding: 6px 12px; font-size: 15px; }
-.extras { grid-template-columns: 1fr; }
+@media (orientation: portrait), (max-width: 900px) { .extras { grid-template-columns: 1fr; } }
 .extras select { min-width: 150px; font-size: 16px; padding: 6px; }
 .slider { grid-template-columns: 110px 1fr 44px; }
 #view-tools button { font-size: 14px; padding: 6px 12px; }

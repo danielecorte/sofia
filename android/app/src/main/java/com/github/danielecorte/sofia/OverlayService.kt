@@ -161,7 +161,7 @@ class OverlayService : Service(), Assistant.Ui {
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-        PixelFormat.OPAQUE,
+        PixelFormat.TRANSLUCENT, // mentre si allarga dalla bolla, fuori dal cerchio si vede l'app sotto
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         // Il tablet sta sempre in orizzontale sul suo supporto (in tutti e due i versi).
@@ -232,10 +232,9 @@ class OverlayService : Service(), Assistant.Ui {
         bubbleX = metrics.widthPixels - dp(76)
         bubbleY = metrics.heightPixels / 3
         bubble = ImageView(this).apply {
-            setImageResource(R.drawable.sofia_icon)
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setStroke(dp(3), STATE_COLORS.getValue("idle")) }
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#F3E8F8")); setStroke(dp(3), STATE_COLORS.getValue("idle")) }
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height)
             }
@@ -243,6 +242,9 @@ class OverlayService : Service(), Assistant.Ui {
             elevation = dp(6).toFloat()
             contentDescription = "Torna a tutto schermo"
         }
+        // La sua testa, dall'ultima volta che si è ridotta (finché non c'è, l'icona).
+        val saved = runCatching { android.graphics.BitmapFactory.decodeFile(portraitFile.path) }.getOrNull()
+        if (saved != null) bubble.setImageBitmap(saved) else bubble.setImageResource(R.drawable.sofia_icon)
         var downX = 0f
         var downY = 0f
         var startX = 0
@@ -280,9 +282,34 @@ class OverlayService : Service(), Assistant.Ui {
             if (minimized || !::fullRoot.isInitialized) return@post
             minimized = true
             hideKeyboard()
-            wm.updateViewLayout(fullRoot, hiddenParams())
-            wm.addView(bubble, bubbleParams())
+            // Prima di nasconderla le si fa il ritratto per la bolla (com'è adesso: aspetto, umore, espressione).
+            var done = false
+            val shrink = Runnable {
+                if (done) return@Runnable
+                done = true
+                if (!minimized) return@Runnable
+                wm.updateViewLayout(fullRoot, hiddenParams())
+                bubble.scaleX = 1f; bubble.scaleY = 1f
+                if (!bubble.isAttachedToWindow) wm.addView(bubble, bubbleParams())
+            }
+            webView.evaluateJavascript("window.__sofiaPortrait ? window.__sofiaPortrait(${dp(64)}) : ''") { r ->
+                setPortrait(r)
+                shrink.run()
+            }
+            main.postDelayed(shrink, 400) // se la pagina non risponde, si riduce lo stesso
         }
+    }
+
+    private val portraitFile by lazy { java.io.File(filesDir, "bolla.png") }
+
+    /** [js] è la stringa JSON restituita da __sofiaPortrait: un'immagine PNG in data URL, o vuota. */
+    private fun setPortrait(js: String?) {
+        val url = runCatching { org.json.JSONArray("[$js]").getString(0) }.getOrNull() ?: return
+        if (!url.startsWith("data:image/png;base64,")) return
+        val bytes = runCatching { android.util.Base64.decode(url.substringAfter(','), android.util.Base64.DEFAULT) }.getOrNull() ?: return
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+        bubble.setImageBitmap(bmp)
+        Thread { runCatching { portraitFile.writeBytes(bytes) } }.start()
     }
 
     override fun standby() { standby?.sleep(manual = true) }
@@ -294,9 +321,49 @@ class OverlayService : Service(), Assistant.Ui {
         main.post {
             if (!minimized || !::fullRoot.isInitialized) return@post
             minimized = false
-            runCatching { wm.removeView(bubble) }
-            wm.updateViewLayout(fullRoot, fullParams())
+            if (!bubble.isAttachedToWindow) { wm.updateViewLayout(fullRoot, fullParams()); return@post }
+            // La bolla si raccoglie un attimo e scoppia, e lei si allarga in cerchio dal punto della bolla fino a tutto schermo.
+            val lp = bubble.layoutParams as WindowManager.LayoutParams
+            val r = bubble.width / 2f
+            val cx = lp.x + r
+            val cy = lp.y + r
+            BubblePop.tween(bubble, 130, end = {
+                if (!minimized) {
+                    webView.visibility = View.INVISIBLE
+                    wm.updateViewLayout(fullRoot, fullParams())
+                    growFrom(cx, cy, r * 0.85f)
+                }
+            }) { bubble.scaleX = 1f - 0.15f * it; bubble.scaleY = bubble.scaleX }
         }
+    }
+
+    /** Appena la finestra è di nuovo grande: lo scoppio e il cerchio con la sua testa che si allarga (vedi BubblePop). */
+    private fun growFrom(cx: Float, cy: Float, r: Float) {
+        var started = false
+        val start = {
+            if (!started) {
+                started = true
+                val portrait = (bubble.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                // La bolla resta finché il cerchio non è disegnato al suo posto, così tra i due non c'è un vuoto.
+                main.postDelayed({
+                    if (!minimized) runCatching { wm.removeView(bubble) }
+                    bubble.scaleX = 1f; bubble.scaleY = 1f
+                }, 120)
+                if (fullRoot.width > 1) BubblePop(this, cx, cy, r, portrait, Color.parseColor("#E9DCF3")) {
+                    webView.visibility = View.VISIBLE
+                }.start(fullRoot)
+                else webView.visibility = View.VISIBLE
+            }
+        }
+        fullRoot.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (fullRoot.width <= 1) return true
+                fullRoot.viewTreeObserver.removeOnPreDrawListener(this)
+                start()
+                return true
+            }
+        })
+        main.postDelayed({ start() }, 500) // se la finestra tarda, almeno torna visibile
     }
 
     override fun openWifi() { wifi?.open() }

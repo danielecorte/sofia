@@ -40,7 +40,15 @@ class EditorActivity : Activity() {
             addJavascriptInterface(Bridge(), "SofiaEditor")
             loadUrl("https://appassets.androidplatform.net/assets/web/editor.html")
         }
-        setContentView(webView)
+        // Android 15: la pagina va da bordo a bordo, sotto la barra di stato e quella dei tasti. La WebView ignora il
+        // padding, quindi lo spazio lo lascia un contenitore.
+        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#E0457B")); addView(webView) }
+        setContentView(root)
+        if (android.os.Build.VERSION.SDK_INT >= 35) root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
     }
 
     override fun onResume() {
