@@ -305,8 +305,9 @@ Un PC con schermo touch e Debian 13 **senza interfaccia grafica** diventa un dis
 mostra solo sofIA, a tutto schermo, e non serve altro.
 
 ```sh
-sudo sh installer/chiosco/installa_chiosco.sh
-sudo reboot
+su -                                      # oppure sudo davanti ai due comandi
+sh installer/chiosco/installa_chiosco.sh
+reboot
 ```
 
 Il chiosco è un'**edizione a parte**: il pacchetto `sofia-chiosco`, con le sue release (tag `chiosco-v…`),
@@ -329,7 +330,7 @@ Nel chiosco sofIA non apre browser né altre app:
   musica dal telefono, e sofIA la comanda lo stesso.
 
 Per provarlo dai sorgenti: `./avvia.sh --kiosk`. Il registro del chiosco è in `~/.cache/sofia-chiosco.log`
-dell'utente `sofia`. Per riavviarla: `sudo systemctl restart getty@tty1`.
+dell'utente `sofia`. Per riavviarla (da root): `systemctl restart getty@tty1`; per aggiornare subito: `sofia-chiosco-aggiorna --aggiorna`.
 
 ## Configurazione (`config.yaml`)
 

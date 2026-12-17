@@ -3,10 +3,12 @@
 # e mostra solo lei, a tutto schermo (cage, un compositore Wayland che esegue un'unica app).
 # Installa l'edizione chiosco (pacchetto sofia-chiosco, release chiosco-v…), non quella per il PC.
 #
-#   sudo sh installa_chiosco.sh                    installa (o reinstalla) tutto
-#   sudo sh installa_chiosco.sh --deb FILE.deb     usa un pacchetto sofia-chiosco già scaricato
-#   sudo sh installa_chiosco.sh --aggiorna         aggiorna sofIA, yt-dlp, deno e spotifyd (lo fa da solo ogni notte)
-#   sudo sh installa_chiosco.sh --utente NOME      utente del chiosco (predefinito: sofia, creato se manca)
+# Da root (su - oppure sudo):
+#   sh installa_chiosco.sh                    installa (o reinstalla) tutto
+#   sh installa_chiosco.sh --deb FILE.deb     usa un pacchetto sofia-chiosco già scaricato
+#   sh installa_chiosco.sh --aggiorna         aggiorna sofIA, yt-dlp, deno e spotifyd (lo fa da solo ogni notte)
+#   sh installa_chiosco.sh --utente NOME      utente del chiosco (predefinito: sofia, creato se manca)
+# Una copia resta in /usr/local/sbin/sofia-chiosco-aggiorna (la usa l'aggiornamento notturno).
 #
 # Cosa fa:
 #   - installa cage, l'audio (PipeWire), mpv, i caratteri e l'ultima sofIA chiosco (il .deb dalle Release);
@@ -26,21 +28,22 @@ REPO="danielecorte/sofia"
 UTENTE="sofia"
 DEB=""
 AGGIORNA=0
-SCRIPT_INSTALLATO=/usr/local/sbin/sofia-chiosco
+# Non «sofia-chiosco»: è il nome dell'app (/usr/bin/sofia-chiosco).
+SCRIPT_INSTALLATO=/usr/local/sbin/sofia-chiosco-aggiorna
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --aggiorna) AGGIORNA=1 ;;
     --deb) DEB="$2"; shift ;;
     --utente) UTENTE="$2"; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Opzione sconosciuta: $1 (vedi --help)"; exit 1 ;;
   esac
   shift
 done
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Va eseguito come root:  sudo sh $0 $*"
+  echo "Va eseguito come root:  su -  e poi  sh $0 $*   (oppure con sudo)"
   exit 1
 fi
 if [ "$(dpkg --print-architecture)" != "amd64" ]; then
@@ -208,7 +211,7 @@ if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
   mkdir -p "$HOME/.cache"
   # sofIA ascolta dal microfono senza eco (pipewire.conf.d/60-sofia-eco.conf), appena PipeWire è pronto.
   for i in 1 2 3 4 5 6 7 8 9 10; do pactl set-default-source sofia-microfono 2>/dev/null && break; sleep 1; done
-  cage -d -s -- sofia-chiosco >> "$HOME/.cache/sofia-chiosco.log" 2>&1
+  cage -d -s -- /usr/bin/sofia-chiosco >> "$HOME/.cache/sofia-chiosco.log" 2>&1
   sleep 3
   exit
 fi
@@ -276,6 +279,10 @@ IdleAction=ignore
 EOF
 
 log "Aggiornamento automatico alle 4:30"
+# Le prime versioni si installavano come /usr/local/sbin/sofia-chiosco, lo stesso nome dell'app: via.
+if grep -q "chiosco di sofIA" /usr/local/sbin/sofia-chiosco 2>/dev/null; then
+  rm -f /usr/local/sbin/sofia-chiosco
+fi
 install -m 755 "$0" "$SCRIPT_INSTALLATO"
 cat > /etc/systemd/system/sofia-chiosco-aggiorna.service <<EOF
 [Unit]
@@ -304,13 +311,13 @@ systemctl enable -q --now sofia-chiosco-aggiorna.timer
 
 log "Fatto"
 cat <<EOF
-Riavvia il PC (sudo reboot): entrerà da solo come «$UTENTE» e aprirà sofIA a tutto schermo.
+Riavvia il PC (reboot, da root): entrerà da solo come «$UTENTE» e aprirà sofIA a tutto schermo.
 Al primo avvio compare la procedura guidata: collega una tastiera per inserire la chiave.
 Spotify: ognuno dice a sofIA «collega il mio Spotify» (serve il Client ID in config.yaml, vedi il README),
 poi dal suo telefono sceglie una volta il dispositivo «sofIA (il suo nome)».
   - registro di sofIA:      $CASA/.cache/sofia-chiosco.log
   - microfono senza eco:    sorgente «sofia-microfono» (pactl list short sources)
-  - per riavviare sofIA:    sudo systemctl restart getty@tty1
+  - per riavviare sofIA:    systemctl restart getty@tty1   (da root)
   - per tornare al terminale: Ctrl+Alt+F2
-  - per aggiornare adesso:  sudo $SCRIPT_INSTALLATO --aggiorna
+  - per aggiornare adesso:  $SCRIPT_INSTALLATO --aggiorna   (da root)
 EOF
