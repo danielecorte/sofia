@@ -3,6 +3,8 @@
 //  - pagina web: un sito, la dashboard di Home Assistant, un video, in una vista del processo principale che
 //    copre il corpo del pannello;
 //  - brano in corso: titolo e comandi (pausa, avanti, stop) in basso;
+//  - pulsante del microfono, in basso a sinistra: un tocco e non ascolta più (nemmeno il suo nome), un altro e
+//    riprende. La scelta resta anche se sofIA si riavvia;
 //  - sfondi: una stanza, un bosco, il Natale (con la neve), il mare, o la tinta unita. «Automatico» mette quello
 //    di Natale dal 1° dicembre all'Epifania e la stanza nel resto dell'anno. Si sceglie a voce o dal menu.
 // Con un pannello aperto lei si sposta nella colonna a destra e continua a parlare; toccandola si torna a lei.
@@ -215,8 +217,45 @@ export function initKiosk({ send, fit }) {
     pauseBtn.title = msg.playing ? 'Pausa' : 'Riprendi';
   }
 
+  // ------------------------------------------------------------ microfono
+  const MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 '
+    + '0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>'
+    + '<path class="mic-slash" d="M4 3l17 17-1.4 1.4L2.6 4.4z"/></svg>';
+  const micBtn = el('button');
+  micBtn.id = 'mic-btn';
+  micBtn.innerHTML = `${MIC_ICON}<span class="mic-label">Non ascolto</span>`;
+  document.body.append(micBtn);
+  let micOn = true;
+  let micSynced = false;
+  function micState(on) {
+    // Al primo stato dal backend (anche dopo un riavvio): rispetta la scelta salvata.
+    if (!micSynced) {
+      micSynced = true;
+      if (on && localStorage.getItem('sofia-microfono') === 'spento') {
+        send({ type: 'mic', enabled: false });
+        return;
+      }
+    }
+    micOn = on;
+    micBtn.classList.toggle('off', !on);
+    micBtn.title = on ? 'Smetti di ascoltare' : 'Riprendi ad ascoltare';
+  }
+  micBtn.onclick = (e) => {
+    e.stopPropagation();
+    localStorage.setItem('sofia-microfono', micOn ? 'spento' : 'acceso');
+    send({ type: 'mic', enabled: !micOn });
+  };
+  function flashMic() {
+    micBtn.classList.remove('flash');
+    void micBtn.offsetWidth; // riparte l'animazione
+    micBtn.classList.add('flash');
+  }
+
   return {
     setBackground,
+    micState,
+    micOff: () => !micOn,
+    flashMic,
     isOpen: () => kind !== null,
     close: closePanel,
     panel(msg) {

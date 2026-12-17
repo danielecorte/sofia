@@ -581,6 +581,10 @@ function handleMessage(msg) {
     case 'background':
       kiosk?.setBackground(String(msg.name || ''));
       break;
+    case 'mic':
+      window.sofia.micState?.(!!msg.enabled);
+      kiosk?.micState(!!msg.enabled);
+      break;
     case 'state':
       setState(msg.state);
       break;
@@ -701,6 +705,7 @@ function onAvatarClick() {
   clickTimer = setTimeout(() => {
     if (audioCtx.state === 'suspended') audioCtx.resume();
     if (kiosk?.isOpen() && state === 'idle') { kiosk.close(); return; } // toccandola si torna a lei
+    if (kiosk?.micOff() && state === 'idle') { kiosk.flashMic(); return; } // non ascolta: lo ricorda il pulsante
     if (state === 'speaking' || state === 'thinking') { stopAudio(); send({ type: 'stop' }); }
     else if (state === 'idle') send({ type: 'wake' });
   }, 250);

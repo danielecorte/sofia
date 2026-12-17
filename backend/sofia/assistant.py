@@ -210,10 +210,12 @@ class Assistant:
                 self.mic.enabled = bool(msg.get("enabled"))
                 if not self.mic.enabled:
                     self.mic.clear()
+                self.send({"type": "mic", "enabled": self.mic.enabled})  # pulsante del chiosco e menu
             elif kind == "announce":
                 self.announcements.append(msg["text"])
             elif kind == "hello":
                 self.send({"type": "state", "state": self.state})
+                self.send({"type": "mic", "enabled": self.mic.enabled})
                 self.send({"type": "info", "name": self.cfg["assistant"]["name"]})
                 self._send_workspace()
                 self._send_mood()

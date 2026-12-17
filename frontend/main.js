@@ -873,6 +873,7 @@ ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect)
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
 ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
 ipcMain.on('background-changed', (e, name) => { if (fromAvatar(e)) kioskBackground = String(name); });
+ipcMain.on('mic-state', (e, on) => { if (fromAvatar(e)) micOn = !!on; });
 
 ipcMain.on('focus-input', (e) => {
   if (!fromAvatar(e)) return;

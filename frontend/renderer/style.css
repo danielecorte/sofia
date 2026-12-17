@@ -220,6 +220,34 @@ body.kiosk.panel-open #status { left: 84%; }
 .cal-title { font-size: 19px; }
 .cal-meta { font-size: 15px; color: #8a7d96; }
 
+/* Pulsante del microfono, in basso a sinistra: acceso discreto, spento rosso e con la scritta. */
+#mic-btn {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  min-width: 64px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 32px;
+  background: rgba(30, 20, 40, 0.55);
+  color: white;
+  z-index: 5;
+  cursor: pointer;
+}
+body.panel-open #mic-btn { left: calc(68% + 16px); } /* sotto la pagina web non si vedrebbe */
+#mic-btn svg { width: 34px; height: 34px; fill: currentColor; flex: none; }
+#mic-btn .mic-slash, #mic-btn .mic-label { display: none; }
+#mic-btn.off { background: #d9344f; box-shadow: 0 0 0 4px rgba(217, 52, 79, 0.3); }
+#mic-btn.off .mic-slash { display: inline; }
+#mic-btn.off .mic-label { display: inline; font-size: 18px; font-weight: 600; }
+#mic-btn:active { transform: scale(0.95); }
+#mic-btn.flash { animation: mic-flash 0.5s 3; }
+@keyframes mic-flash { 50% { transform: scale(1.15); box-shadow: 0 0 0 12px rgba(217, 52, 79, 0.35); } }
+
 /* Brano in corso, in basso. */
 #now-playing {
   position: fixed;
