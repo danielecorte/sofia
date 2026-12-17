@@ -32,6 +32,10 @@ Da provare davvero:
 - il pacchetto PyInstaller con OpenCV (`cv2` aggiunto allo spec), su Linux e Windows;
 - quanto spesso saluta di sua iniziativa e se è piacevole o invadente.
 
+Android (APK nella Release v0.2.0-beta.5): umore e volti portati in Kotlin (solo volto, niente voce). Compila
+ma non è mai stato provato su un tablet. Da verificare: la domanda del nome, il download di SFace, l'allineamento
+dei volti dai 4 punti di MediaPipe e la soglia 0,4, i tempi di SFace su ARM.
+
 Possibili passi successivi: carattere di base sceglibile (allegra, timida, sarcastica…) e un pulsante "azzera
 umore" nella procedura guidata; voce un po' più lenta quando è stanca; persone di casa condivise con la rete di
 sofIA e con l'app Android.
