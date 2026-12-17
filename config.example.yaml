@@ -22,9 +22,7 @@ personality:
 family:
   enabled: true                # riconosce le persone di casa; a chi non conosce chiede il nome
   voice: true                  # dalla voce
-  camera: false                # dal volto con la webcam (si accende anche dal menu dell'avatar)
-  camera_device: 0
-  # Impronte di voce e volto restano solo su questo PC (cartella famiglia/ accanto a config.yaml).
+  # Le impronte della voce restano solo su questo PC (cartella famiglia/ accanto a config.yaml).
 
 wake_word:
   engine: "whisper"            # "whisper" (qualsiasi nome, subito) oppure "openwakeword" (modello addestrato)

@@ -217,18 +217,9 @@ class Assistant:
                 self.send({"type": "info", "name": self.cfg["assistant"]["name"]})
                 self._send_workspace()
                 self._send_mood()
-                if self.family:
-                    self.send({"type": "camera", "enabled": self.family.camera_on})
                 if self.toolbox.player:
                     self.send(self.toolbox.player.now())
-            elif kind == "camera" and self.family:
-                # Accendere la webcam può voler dire scaricare i modelli: non bloccare il ciclo.
-                threading.Thread(target=self.family.set_camera, args=(bool(msg.get("enabled")),), daemon=True).start()
-            elif kind == "camera_state":
-                self.send({"type": "camera", "enabled": bool(msg.get("enabled"))})
-                if msg.get("error"):
-                    self.send({"type": "error", "message": msg["error"]})
-            elif kind in ("person_arrived", "stranger", "presence"):
+            elif kind == "presence":
                 if len(self.spontaneous) < 5:
                     self.spontaneous.append(msg)
             elif kind == "workspace":
@@ -347,7 +338,7 @@ class Assistant:
 
     def converse(self, text: str, audio=None, spontaneous: bool = False):
         """Un turno: la frase dell'utente (audio = la sua voce, None se scritta) oppure, se spontaneous,
-        un evento a cui reagire di sua iniziativa (un saluto, una persona nuova davanti alla webcam)."""
+        un evento a cui reagire di sua iniziativa (un saluto a chi torna)."""
         self.stop_requested.clear()
         if self.family and not spontaneous:
             who = self.family.identify(audio)
@@ -417,7 +408,7 @@ class Assistant:
     # -------------------------------------------------------------- personalità e famiglia
 
     def _extra_context(self) -> str:
-        """Per il contesto di ogni turno: chi parla, chi c'è davanti alla webcam, l'umore."""
+        """Per il contesto di ogni turno: chi parla, chi conosce, l'umore."""
         parts = []
         if self.family:
             parts.append(self.family.describe())
@@ -442,15 +433,14 @@ class Assistant:
 
         self.toolbox._add(Tool(
             "remember_person",
-            "Ricorda una persona di casa: associa il nome alla voce di chi ti sta parlando adesso e al volto di chi "
-            "è davanti alla webcam. Usalo quando una persona nuova ti dice come si chiama, o quando qualcuno ti "
-            "corregge sul suo nome.",
+            "Ricorda una persona di casa: associa il nome alla voce di chi ti sta parlando adesso. Usalo quando una "
+            "persona nuova ti dice come si chiama, o quando qualcuno ti corregge sul suo nome.",
             _obj({"name": {"type": "string", "description": "Il nome della persona, es. «Marco»"}}, ["name"]),
             fam.remember,
         ))
         self.toolbox._add(Tool(
             "forget_person",
-            "Dimentica una persona di casa: cancella il nome e le impronte di voce e volto. Solo se te lo chiedono.",
+            "Dimentica una persona di casa: cancella il nome e le impronte della voce. Solo se te lo chiedono.",
             _obj({"name": {"type": "string", "description": "Il nome della persona da dimenticare"}}, ["name"]),
             forget,
             confirm=lambda a: f"Vuoi davvero che dimentichi {a['name']}?",
@@ -468,23 +458,10 @@ class Assistant:
             return None
         kind = msg.get("type")
         fam = self.family
-        if kind == "stranger" and fam:
-            if not fam.stranger_visible(msg["id"]):
-                return None
-            fam.set_current(stranger_id=msg["id"])
-            hint = (f" Potrebbe essere {fam.owner}, che ti ha installata: chiediglielo." if fam.owner_unknown()
-                    else " Salutala e chiedile come si chiama, in una frase breve.")
-            return ("(Evento, non è l'utente che scrive: davanti alla webcam è comparsa una persona che non hai mai "
-                    f"visto.{hint} Quando ti dice il nome usa remember_person.)")
-        if not self.mood or not self.personality.get("proactive", True):
+        if not self.mood or not self.personality.get("proactive", True) or kind != "presence":
             return None
-        if kind == "person_arrived" and fam:
-            pid = msg["id"]
-        elif kind == "presence" and not (fam and fam.camera_on):
-            # Senza webcam non sa chi è tornato: pensa a chi le ha parlato per ultimo.
-            pid = (fam.person_key() if fam else "") or max(self.mood.last_talk, key=self.mood.last_talk.get, default="")
-        else:
-            return None
+        # Non sa chi è tornato (lo saprà dalla voce): pensa a chi le ha parlato per ultimo.
+        pid = (fam.person_key() if fam else "") or max(self.mood.last_talk, key=self.mood.last_talk.get, default="")
         hours = self.mood.hours_since(pid)
         if hours is None or hours < float(self.personality.get("greet_after_hours", 3)):
             return None

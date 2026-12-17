@@ -23,13 +23,9 @@ Possibili passi successivi:
 Scritto il 17 dicembre 2026. Provato solo a pezzi:
 - la voce con due voci sintetiche di Piper, ben distinte (somiglianza 0,63-0,80 per la stessa voce, sotto 0,25
   tra voci diverse);
-- i volti con impronte finte;
-- la webcam si apre, ma senza nessuno davanti.
 
 Da provare davvero:
 - conversazioni vere con voci vere di casa: la soglia `family.voice_threshold` (0,5) forse va ritoccata;
-- la webcam con persone vere: la soglia `face_threshold` (0,4), le luci, gli occhiali;
-- il pacchetto PyInstaller con OpenCV (`cv2` aggiunto allo spec), su Linux e Windows;
 - quanto spesso saluta di sua iniziativa e se è piacevole o invadente.
 
 

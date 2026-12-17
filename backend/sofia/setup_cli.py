@@ -198,8 +198,8 @@ def cmd_selftest() -> int:
     results, ok = {}, True
     for mod in ("numpy", "sounddevice", "ctranslate2", "faster_whisper", "onnxruntime", "kokoro_onnx",
                 "piper", "anthropic", "openai", "websockets", "yaml", "psutil", "pptx", "docx", "markdown",
-                "icalendar", "recurring_ical_events", "cv2", "sofia.mood", "sofia.family", "sofia.faces",
-                "sofia.voiceid"):
+                "icalendar", "recurring_ical_events", "sofia.mood", "sofia.family", "sofia.voiceid",
+                "sofia.spotify", "sofia.player"):
         try:
             importlib.import_module(mod)
             results[mod] = "ok"
@@ -222,11 +222,7 @@ def cmd_selftest() -> int:
         results["vad"] = "ok"
     except Exception as e:  # noqa: BLE001
         results["vad"], ok = f"ERRORE: {e}", False
-    try:  # webcam: i due modelli di OpenCV per i volti devono potersi creare (servono le funzioni di cv2)
-        import cv2
-
-        results["volti"] = "ok" if hasattr(cv2, "FaceDetectorYN") and hasattr(cv2, "FaceRecognizerSF") else "ERRORE: cv2 senza FaceDetectorYN"
-        ok = ok and results["volti"] == "ok"
+    try:  # impronta della voce: il calcolo dei coefficienti deve funzionare anche nel pacchetto
         import numpy as np
 
         from .voiceid import fbank
@@ -234,7 +230,7 @@ def cmd_selftest() -> int:
         results["impronta voce"] = "ok" if fbank(np.zeros(16000, np.int16)).shape == (98, 80) else "ERRORE: fbank"
         ok = ok and results["impronta voce"] == "ok"
     except Exception as e:  # noqa: BLE001
-        results["volti"], ok = f"ERRORE: {e}", False
+        results["impronta voce"], ok = f"ERRORE: {e}", False
     from .config import load_config
     from .tts import KokoroSpeaker, PiperSpeaker
 

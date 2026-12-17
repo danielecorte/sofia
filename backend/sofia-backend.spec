@@ -16,7 +16,6 @@ for pkg in (
     "faster_whisper", "ctranslate2", "onnxruntime", "kokoro_onnx", "espeakng_loader", "phonemizer",
     "piper", "piper_tts", "tokenizers", "av", "pptx", "docx", "language_tags", "segments", "csvw",
     "_sounddevice_data", "icalendar", "recurring_ical_events", "x_wr_timezone", "tzdata",
-    "cv2",
 ):
     try:
         d, b, h = collect_all(pkg)

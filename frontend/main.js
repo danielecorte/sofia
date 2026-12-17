@@ -47,7 +47,6 @@ let backend = null;
 let quitting = false;
 let cursorTimer = null;
 let micOn = true;
-let camOn = false; // webcam per riconoscere le persone (lo stato vero arriva dal backend)
 
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 
@@ -359,12 +358,6 @@ function buildKioskMenu() {
       checked: micOn,
       click: (item) => { micOn = item.checked; win.webContents.send('tray', micOn ? 'mic-on' : 'mic-off'); },
     },
-    {
-      label: 'Webcam: riconosci le persone',
-      type: 'checkbox',
-      checked: camOn,
-      click: (item) => { camOn = item.checked; win.webContents.send('tray', camOn ? 'cam-on' : 'cam-off'); },
-    },
     { type: 'separator' },
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
     { label: 'Personalizza avatar…', click: openEditor },
@@ -387,12 +380,6 @@ function buildMenu() {
       type: 'checkbox',
       checked: micOn,
       click: (item) => { micOn = item.checked; win.webContents.send('tray', micOn ? 'mic-on' : 'mic-off'); },
-    },
-    {
-      label: 'Webcam: riconosci le persone',
-      type: 'checkbox',
-      checked: camOn,
-      click: (item) => { camOn = item.checked; updateTray(); win.webContents.send('tray', camOn ? 'cam-on' : 'cam-off'); },
     },
     { label: 'Dimensione originale', click: () => resizeAvatar(640) },
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
@@ -886,7 +873,6 @@ ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect)
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
 ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
 ipcMain.on('background-changed', (e, name) => { if (fromAvatar(e)) kioskBackground = String(name); });
-ipcMain.on('camera-state', (e, on) => { if (fromAvatar(e)) { camOn = !!on; updateTray(); } });
 
 ipcMain.on('focus-input', (e) => {
   if (!fromAvatar(e)) return;

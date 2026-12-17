@@ -249,20 +249,15 @@ di tristezza, gli occhi stanchi e il respiro più lento. Non costa chiamate in p
 qualche ora a volte ti saluta per prima, più spesso se ti è affezionata (mai dalle 23 alle 7). Lo stato è in
 `umore.json` nella cartella dei dati.
 
-**Persone di casa.** Riconosce chi le parla:
-- **dalla voce:** sempre, se `family.voice` è attivo;
-- **dal volto:** se accendi *Webcam: riconosci le persone* nel menu dell'avatar.
-
-Quando sente una voce nuova, o vede un volto nuovo davanti alla webcam, chiede *"come ti chiami?"* e da lì in
-poi chiama per nome chi le parla. *"Non sono Marco, sono Luca"* corregge l'errore; *"dimentica Luca"* cancella
+**Persone di casa.** Riconosce chi le parla dalla voce (se `family.voice` è attivo, come di base): basta il
+microfono, niente webcam. Quando sente una voce nuova chiede *"come ti chiami?"* e da lì in poi chiama per nome
+chi le parla. *"Non sono Marco, sono Luca"* corregge l'errore; *"dimentica Luca"* cancella
 quella persona (chiede conferma). La prima volta, se nella procedura guidata hai scritto il tuo nome, ti chiede se
 sei tu.
 
 Tutto avviene su questo PC. In `famiglia/persone.json`, nella cartella dei dati, ci sono solo i nomi e le
-impronte numeriche di voce e volto: niente registrazioni né foto. Al modello arrivano solo i nomi. La webcam
-guarda un fotogramma al secondo e la sua spia resta accesa finché il riconoscimento è attivo. I modelli
-(WeSpeaker per la voce, YuNet e SFace di OpenCV per il volto, ~65 MB) si scaricano la prima volta in
-`models/famiglia/`. Le impostazioni sono nelle sezioni `personality:` e `family:` di `config.yaml`.
+impronte numeriche della voce: niente registrazioni. Al modello arrivano solo i nomi. Il modello della voce
+(WeSpeaker, ~25 MB) si scarica la prima volta in `models/famiglia/`. Le impostazioni sono nelle sezioni `personality:` e `family:` di `config.yaml`.
 
 ## Rete di sofIA (più dispositivi)
 
@@ -285,8 +280,8 @@ Pausa, avanti, stop e volume si comandano a voce. Mentre ti ascolta o parla, abb
 
 - **Spotify**, con **un account per ogni persona di casa** (ognuno Premium: il piano Family va bene).
   sofIA comanda un dispositivo Spotify Connect: sul PC l'app di Spotify (o quella già attiva), sul chiosco il
-  dispositivo «sofIA (nome)» di quella persona. Usa l'account di chi le parla (lo riconosce dalla voce o dal
-  volto, vedi *Umore e persone di casa*): «metti la mia playlist» suona la tua, «la playlist di Anna» quella di
+  dispositivo «sofIA (nome)» di quella persona. Usa l'account di chi le parla (lo riconosce dalla voce, vedi *Umore e
+  persone di casa*): «metti la mia playlist» suona la tua, «la playlist di Anna» quella di
   Anna. Se non sa chi parla usa l'account di chi ha installato sofIA. Una musica alla volta: se parte quella di
   un altro, la prima si ferma. Per collegarlo:
   1. una volta sola: su <https://developer.spotify.com/dashboard> crea un'app (*Web API*), con *Redirect URI*
@@ -402,7 +397,6 @@ backend/sofia/
   mood.py        umore: energia, buonumore, affetto per persona
   family.py      persone di casa: chi parla, nomi, impronte
   voiceid.py     impronta della voce (WeSpeaker, ONNX)
-  faces.py       webcam: volti (OpenCV YuNet + SFace)
   tts.py         voce (Kokoro o Piper)
   workspace.py   cartella di lavoro: file, comandi, documenti, presentazioni
   server.py      WebSocket verso l'avatar

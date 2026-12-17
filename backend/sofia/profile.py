@@ -454,17 +454,7 @@ def apply_network(enabled: bool, device_name: str, code: str | None) -> None:
 FAMILY_SECTION = (
     "  enabled: true                # riconosce le persone di casa; a chi non conosce chiede il nome\n"
     "  voice: true                  # dalla voce\n"
-    "  camera: false                # dal volto con la webcam (si accende anche dal menu dell'avatar)\n"
-    "  camera_device: 0\n"
 )
-
-
-def apply_camera(enabled: bool) -> None:
-    """Webcam accesa o spenta (dal menu dell'avatar), in config.yaml."""
-    text = ensure_section(config_text(), "family", FAMILY_SECTION)
-    text = set_scalar(text, "family", "camera", "true" if enabled else "false", after="voice")
-    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(text, encoding="utf-8")
 
 
 def verify_home_assistant(url: str, token: str) -> tuple[bool, str]:

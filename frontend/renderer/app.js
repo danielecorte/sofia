@@ -602,9 +602,6 @@ function handleMessage(msg) {
       mood.energy = Number(msg.energy) || 0;
       mood.cheer = Number(msg.cheer) || 0;
       break;
-    case 'camera':
-      window.sofia.cameraState?.(!!msg.enabled);
-      break;
     case 'tool':
       if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
       break;
@@ -733,8 +730,6 @@ window.sofia.onTray((action) => {
   else if (action === 'stop') { stopAudio(); send({ type: 'stop' }); }
   else if (action === 'mic-on') send({ type: 'mic', enabled: true });
   else if (action === 'mic-off') send({ type: 'mic', enabled: false });
-  else if (action === 'cam-on') send({ type: 'camera', enabled: true });
-  else if (action === 'cam-off') send({ type: 'camera', enabled: false });
   else if (action.startsWith('sfondo:')) kiosk?.setBackground(action.slice(7));
 });
 

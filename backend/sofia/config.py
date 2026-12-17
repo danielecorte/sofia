@@ -32,10 +32,7 @@ DEFAULTS: dict[str, Any] = {
     "family": {
         "enabled": True,           # riconosce le persone di casa (dati solo su questo PC)
         "voice": True,             # dalla voce
-        "camera": False,           # dal volto, con la webcam (si accende dal menu dell'avatar)
-        "camera_device": 0,
         "voice_threshold": 0.5,    # somiglianza minima 0-1 per riconoscere una voce
-        "face_threshold": 0.4,     # somiglianza minima 0-1 per riconoscere un volto
     },
     "wake_word": {
         "engine": "whisper",

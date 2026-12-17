@@ -6,7 +6,7 @@ sofIA non suona Spotify da sola: comanda un dispositivo Spotify Connect con le W
     Un dispositivo è collegato a un solo account alla volta, e le API mostrano a ognuno solo i suoi: per questo
     uno a testa. La prima volta ognuno sceglie il suo dal telefono (Spotify → dispositivi), poi resta collegato.
 
-Chi parla (riconosciuto dalla voce o dal volto, family.py) usa il suo account: «metti la mia playlist». Si può
+Chi parla (riconosciuto dalla voce, family.py) usa il suo account: «metti la mia playlist». Si può
 anche chiedere quello di un altro («la playlist di Anna»). Se non sa chi parla usa l'account di chi ha installato
 sofIA (assistant.user_name), o il primo collegato.
 
