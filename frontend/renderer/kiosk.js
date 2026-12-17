@@ -2,7 +2,9 @@
 //  - calendario: gli impegni dei prossimi giorni, disegnati qui (li manda il backend con show_calendar);
 //  - pagina web: un sito, la dashboard di Home Assistant, un video, in una vista del processo principale che
 //    copre il corpo del pannello;
-//  - brano in corso: titolo e comandi (pausa, avanti, stop) in basso.
+//  - brano in corso: titolo e comandi (pausa, avanti, stop) in basso;
+//  - sfondi: una stanza, un bosco, il Natale (con la neve), il mare, o la tinta unita. «Automatico» mette quello
+//    di Natale dal 1° dicembre all'Epifania e la stanza nel resto dell'anno. Si sceglie a voce o dal menu.
 // Con un pannello aperto lei si sposta nella colonna a destra e continua a parlare; toccandola si torna a lei.
 
 const DAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -17,8 +19,78 @@ const el = (tag, cls, text) => {
   return e;
 };
 
+export const SFONDI = ['automatico', 'stanza', 'bosco', 'natale', 'mare', 'circuito', 'tinta'];
+
+function resolveBackground(name) {
+  if (name !== 'automatico') return name;
+  const d = new Date();
+  return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6) ? 'natale' : 'stanza';
+}
+
+// Neve che cade dietro di lei (solo con lo sfondo di Natale).
+function snowfall() {
+  const canvas = el('canvas');
+  canvas.id = 'neve';
+  document.body.prepend(canvas);
+  const ctx = canvas.getContext('2d');
+  let flakes = [];
+  let running = false;
+  const resize = () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  };
+  const make = (y) => ({
+    x: Math.random() * canvas.width,
+    y: y ?? Math.random() * canvas.height,
+    r: 1 + Math.random() * 3,
+    v: 0.4 + Math.random() * 1.1,
+    drift: Math.random() * Math.PI * 2,
+  });
+  function frame() {
+    if (!running) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (const f of flakes) {
+      f.y += f.v;
+      f.drift += 0.01;
+      f.x += Math.sin(f.drift) * 0.4;
+      if (f.y > canvas.height + 5) Object.assign(f, make(-5));
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize', resize);
+  return (on) => {
+    canvas.classList.toggle('hidden', !on);
+    if (on && !running) {
+      resize();
+      flakes = Array.from({ length: 140 }, () => make());
+      running = true;
+      requestAnimationFrame(frame);
+    } else if (!on) {
+      running = false;
+    }
+  };
+}
+
 export function initKiosk({ send, fit }) {
   document.body.classList.add('kiosk');
+
+  // ------------------------------------------------------------ sfondo
+  const snow = snowfall();
+  let background = 'automatico';
+  function setBackground(name, save = true) {
+    background = SFONDI.includes(name) ? name : 'automatico';
+    if (save) localStorage.setItem('sofia-sfondo', background);
+    const real = resolveBackground(background);
+    document.body.dataset.sfondo = real;
+    snow(real === 'natale');
+    window.sofia.backgroundChanged?.(background);
+  }
+  setBackground(localStorage.getItem('sofia-sfondo') || 'automatico', false);
+  setInterval(() => { if (background === 'automatico') setBackground('automatico', false); }, 3600 * 1000);
 
   // ------------------------------------------------------------ pannello
   const panel = el('section', 'hidden');
@@ -144,6 +216,7 @@ export function initKiosk({ send, fit }) {
   }
 
   return {
+    setBackground,
     isOpen: () => kind !== null,
     close: closePanel,
     panel(msg) {

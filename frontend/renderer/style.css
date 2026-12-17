@@ -141,7 +141,18 @@ html, body {
 body.hover #resize-grip, #resize-grip.active { opacity: 1; }
 
 /* ------------------------------------------------------------------ chiosco (schermo touch, a tutto schermo) */
-body.kiosk { background: linear-gradient(160deg, #f3e8fb, #e3d3f0); font-size: 18px; }
+body.kiosk {
+  background: linear-gradient(160deg, #f3e8fb, #e3d3f0) center / cover no-repeat;
+  font-size: 18px;
+}
+/* Sfondi (frontend/genera_sfondi.py): sofIA sta davanti, il canvas della scena è trasparente. */
+body.kiosk[data-sfondo="stanza"] { background-image: url('sfondi/stanza.svg'); }
+body.kiosk[data-sfondo="bosco"] { background-image: url('sfondi/bosco.svg'); }
+body.kiosk[data-sfondo="natale"] { background-image: url('sfondi/natale.svg'); }
+body.kiosk[data-sfondo="mare"] { background-image: url('sfondi/mare.svg'); }
+body.kiosk[data-sfondo="circuito"] { background-image: url('sfondi/circuito.svg'); }
+#neve { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#neve.hidden { display: none; }
 body.kiosk #scene { cursor: default; }
 body.kiosk #resize-grip { display: none; }
 body.kiosk #bubble { font-size: 20px; left: 8%; right: 8%; max-height: 30%; }

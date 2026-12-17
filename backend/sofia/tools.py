@@ -827,6 +827,22 @@ class ToolBox:
             _obj({}, []),
             lambda: (self.ui({"type": "panel", "kind": "close"}), "Chiuso.")[1],
         ))
+        sfondi = ["automatico", "stanza", "bosco", "natale", "mare", "circuito", "tinta"]
+
+        def set_background(name: str) -> str:
+            name = name.strip().lower()
+            if name not in sfondi:
+                return "Sfondi disponibili: " + ", ".join(sfondi) + "."
+            self.ui({"type": "background", "name": name})
+            return "Sfondo cambiato." if name != "automatico" else "Sfondo automatico: Natale a dicembre, la stanza nel resto dell'anno."
+
+        self._add(Tool(
+            "set_background",
+            "Cambia lo sfondo dietro di te sullo schermo («metti lo sfondo del bosco», «sfondo natalizio»). "
+            "automatico = Natale dal 1° dicembre all'Epifania, la stanza nel resto dell'anno; tinta = colore unito.",
+            _obj({"name": {"type": "string", "enum": sfondi}}, ["name"]),
+            set_background,
+        ))
         home = str(self.cfg.get("kiosk", {}).get("dashboard") or "")
         if not home and self.cfg["tools"].get("home_assistant"):
             home = str(self.cfg.get("home_assistant", {}).get("url") or "")

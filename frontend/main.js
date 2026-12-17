@@ -331,7 +331,50 @@ function trayIcon() {
   return img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 22, height: 22 });
 }
 
+// Chiosco: niente nascondi, dimensioni, aggiornamenti o esci; in più la scelta dello sfondo.
+let kioskBackground = 'automatico';
+const BACKGROUNDS = [
+  ['automatico', 'Automatico (Natale a dicembre)'], ['stanza', 'Stanza'], ['bosco', 'Bosco'], ['natale', 'Natale'],
+  ['mare', 'Mare'], ['circuito', 'Circuito elettronico'], ['tinta', 'Tinta unita'],
+];
+
+function buildKioskMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Parla adesso', click: () => win.webContents.send('tray', 'wake') },
+    { label: 'Scrivi un messaggio', click: () => { win.focus(); win.webContents.send('tray', 'text'); } },
+    { label: 'Interrompi', click: () => win.webContents.send('tray', 'stop') },
+    { type: 'separator' },
+    {
+      label: 'Sfondo',
+      submenu: BACKGROUNDS.map(([name, label]) => ({
+        label,
+        type: 'radio',
+        checked: kioskBackground === name,
+        click: () => win.webContents.send('tray', `sfondo:${name}`),
+      })),
+    },
+    {
+      label: 'Microfono attivo',
+      type: 'checkbox',
+      checked: micOn,
+      click: (item) => { micOn = item.checked; win.webContents.send('tray', micOn ? 'mic-on' : 'mic-off'); },
+    },
+    {
+      label: 'Webcam: riconosci le persone',
+      type: 'checkbox',
+      checked: camOn,
+      click: (item) => { camOn = item.checked; win.webContents.send('tray', camOn ? 'cam-on' : 'cam-off'); },
+    },
+    { type: 'separator' },
+    { label: 'Ricarica avatar', click: () => win.webContents.reload() },
+    { label: 'Personalizza avatar…', click: openEditor },
+    { label: 'Impostazioni…', click: () => openSetup(false) },
+    { label: 'Informazioni su sofIA…', click: showAbout },
+  ]);
+}
+
 function buildMenu() {
+  if (KIOSK) return buildKioskMenu();
   const visible = win && !win.isDestroyed() && win.isVisible();
   return Menu.buildFromTemplate([
     { label: 'Parla adesso', click: () => { showAvatar(); win.webContents.send('tray', 'wake'); } },
@@ -842,6 +885,7 @@ ipcMain.on('panel-page', (e, url, rect) => { if (fromAvatar(e) && KIOSK) openPag
 ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect); });
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
 ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
+ipcMain.on('background-changed', (e, name) => { if (fromAvatar(e)) kioskBackground = String(name); });
 ipcMain.on('camera-state', (e, on) => { if (fromAvatar(e)) { camOn = !!on; updateTray(); } });
 
 ipcMain.on('focus-input', (e) => {

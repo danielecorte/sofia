@@ -578,6 +578,9 @@ function handleMessage(msg) {
     case 'now_playing':
       kiosk?.nowPlaying(msg);
       break;
+    case 'background':
+      kiosk?.setBackground(String(msg.name || ''));
+      break;
     case 'state':
       setState(msg.state);
       break;
@@ -732,6 +735,7 @@ window.sofia.onTray((action) => {
   else if (action === 'mic-off') send({ type: 'mic', enabled: false });
   else if (action === 'cam-on') send({ type: 'camera', enabled: true });
   else if (action === 'cam-off') send({ type: 'camera', enabled: false });
+  else if (action.startsWith('sfondo:')) kiosk?.setBackground(action.slice(7));
 });
 
 // Trascina un .vrm sulla finestra per cambiare avatar.
