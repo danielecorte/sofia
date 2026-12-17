@@ -1,12 +1,12 @@
-"""Rete di sofIA: più sofIA nella stessa rete di casa (PC Windows o Linux, tablet Android) si trovano e si parlano.
+"""Rete di sofIA: più sofIA nella stessa rete di casa (PC Windows o Linux, il chiosco) si trovano e si parlano.
 
 - Si riconoscono con un «codice della casa», uguale su tutte: chi non lo conosce non le vede e non può
   chiedere niente. Il codice non viaggia mai: firma (HMAC-SHA256) gli annunci e ogni richiesta.
   I contenuti non sono cifrati: va bene per la rete di casa, non per una rete pubblica.
 - Ogni 20 secondi ognuna si annuncia in broadcast UDP (porta 8767); risponde in HTTP (porta 8766).
 - Condividono solo i documenti creati da sofIA (non il resto del disco): ognuna copia da sé quelli nuovi
-  delle altre, così un PDF fatto ieri sul tablet c'è anche sul PC quando il tablet è spento.
-- Possono mandarsi messaggi da leggere a voce («di' alla sofia del tablet che la cena è pronta»).
+  delle altre, così un PDF fatto ieri sul chiosco c'è anche sul PC quando il chiosco è spento.
+- Possono mandarsi messaggi da leggere a voce («di' alla sofia della cucina che la cena è pronta»).
 
 Protocollo (lo stesso per ogni sofIA, anche per un'app su un altro sistema):
   annuncio UDP  {"sofia":1,"id","name","device","port","ts","sig"}, sig = HMAC(k, "beacon|id|name|port|ts")
@@ -59,7 +59,7 @@ def derive_key(code: str) -> bytes:
 
 
 def new_code() -> str:
-    """Un codice facile da ricopiare sul tablet: tre gruppi di 4 caratteri, senza lettere ambigue."""
+    """Un codice facile da ricopiare sugli altri dispositivi: tre gruppi di 4 caratteri, senza lettere ambigue."""
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3))
 

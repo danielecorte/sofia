@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- sofIA come proprietaria del dispositivo (modalità chiosco): nessuna politica classica serve. -->
-<device-admin>
-    <uses-policies />
-</device-admin>

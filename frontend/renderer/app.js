@@ -327,8 +327,6 @@ function bone(name) {
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
-  // Su Android, ridotta a bolla, la scena sta in una finestra di 1 pixel: inutile animarla (la voce va avanti lo stesso).
-  if (window.innerWidth <= 2) return;
   const t = clock.elapsedTime;
 
   if (vrm) {
@@ -421,32 +419,6 @@ function animate() {
   renderer.render(scene, camera);
 }
 animate();
-
-// Ritratto della sola testa, quadrato e con lo sfondo trasparente (la bolla di Android). Si disegna un fotogramma
-// con la camera sul viso e subito dopo quello normale: lo schermo mostra solo l'ultimo, quindi non si vede niente.
-const portraitCam = new THREE.PerspectiveCamera(20, 1, 0.05, 20);
-window.__sofiaPortrait = (size = 192) => {
-  if (!vrm) return '';
-  const head = bone('head').getWorldPosition(new THREE.Vector3());
-  const top = headTop(vrm, look);
-  const h = Math.max(0.12, top - head.y);           // dall'attacco della testa alla cima dei capelli
-  const centerY = head.y + h * 0.3;
-  const frameH = h * 1.75;
-  const dist = frameH / 2 / Math.tan(THREE.MathUtils.degToRad(portraitCam.fov / 2));
-  const el = renderer.domElement;
-  portraitCam.aspect = el.width / el.height;
-  portraitCam.updateProjectionMatrix();
-  portraitCam.position.set(head.x, centerY, head.z + dist);
-  portraitCam.lookAt(head.x, centerY, head.z);
-  portraitCam.updateMatrixWorld();
-  renderer.render(scene, portraitCam);
-  const out = document.createElement('canvas');
-  out.width = out.height = size;
-  const side = Math.min(el.width, el.height);
-  out.getContext('2d').drawImage(el, (el.width - side) / 2, (el.height - side) / 2, side, side, 0, 0, size, size);
-  renderer.render(scene, camera);
-  return out.toDataURL('image/png');
-};
 
 // La scena prende la misura del canvas: nel chiosco, con un pannello aperto, è solo la colonna a destra.
 function fitScene() {
@@ -585,17 +557,10 @@ function bytesToBase64(bytes) {
 }
 
 function send(msg) {
-  // Su Android il "backend" è l'app stessa: i messaggi passano dal ponte nativo invece che dal WebSocket.
-  if (window.sofia.send) window.sofia.send(msg);
-  else if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
 function connect() {
-  if (window.sofia.onMessage) {
-    window.sofia.onMessage(handleMessage);
-    send({ type: 'hello' });
-    return;
-  }
   ws = new WebSocket(cfg.wsUrl);
   ws.onopen = () => send({ type: 'hello' });
   ws.onclose = () => {
@@ -802,7 +767,7 @@ window.addEventListener('drop', async (e) => {
 });
 
 // Su Windows le zone trasparenti lasciano passare i clic verso il desktop.
-if (cfg.platform !== 'linux' && cfg.platform !== 'android') {
+if (cfg.platform !== 'linux') {
   const gl = renderer.getContext();
   const pixel = new Uint8Array(4);
   let ignoring = false;

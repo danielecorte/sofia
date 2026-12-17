@@ -157,7 +157,7 @@ function buildPanel() {
     sel.addEventListener('change', () => { look[id] = sel.value; update(true); });
   }
   $('extra-color').addEventListener('input', () => { look.extraColor = $('extra-color').value; update(); });
-  // Testa e sorriso non toccano i colori: niente ricolorazione (lenta sui tablet) a ogni passo del cursore.
+  // Testa e sorriso non toccano i colori: niente ricolorazione (lenta) a ogni passo del cursore.
   // Il sorriso lo applica animate() a ogni fotogramma; la testa basta scalarla (orecchie e corna sono attaccate a lei).
   $('smile').addEventListener('input', () => { look.smile = Number($('smile').value); refreshPanel(); });
   $('head').addEventListener('input', () => {

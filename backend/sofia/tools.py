@@ -851,7 +851,7 @@ class ToolBox:
 
         self._add(Tool(
             "network_devices",
-            "Elenca le altre sofIA accese nella rete di casa (es. il tablet, l'altro PC).",
+            "Elenca le altre sofIA accese nella rete di casa (es. il chiosco in cucina, l'altro PC).",
             _obj({}, []),
             devices,
         ))
@@ -870,8 +870,8 @@ class ToolBox:
 
         self._add(Tool(
             "network_documents",
-            "Elenca i documenti creati dalle sofIA di casa (anche sul tablet o su un altro PC: es. «il PDF del giro "
-            "a Venezia che ho chiesto ieri al tablet»), con chi li ha creati e quando. Poi aprili con network_open.",
+            "Elenca i documenti creati dalle sofIA di casa (anche sul chiosco o su un altro PC: es. «il PDF del giro "
+            "a Venezia che ho chiesto ieri in cucina»), con chi li ha creati e quando. Poi aprili con network_open.",
             _obj({"query": {"type": "string", "description": "Parole del nome, facoltative"}}, []),
             documents,
         ))
@@ -902,8 +902,8 @@ class ToolBox:
 
         self._add(Tool(
             "network_message",
-            "Fa leggere un messaggio a voce da un'altra sofIA di casa (es. «di' alla sofia del tablet che la cena è pronta»).",
-            _obj({"device": {"type": "string", "description": "Nome o tipo del dispositivo (es. tablet)"},
+            "Fa leggere un messaggio a voce da un'altra sofIA di casa (es. «di' alla sofia della cucina che la cena è pronta»).",
+            _obj({"device": {"type": "string", "description": "Nome o tipo del dispositivo (es. cucina)"},
                   "text": {"type": "string"}}, ["device", "text"]),
             message,
         ))
