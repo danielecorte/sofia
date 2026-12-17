@@ -49,7 +49,7 @@ android {
         applicationId = "com.github.danielecorte.sofia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "0.2.0-beta.5"
         // Solo ARM (i tablet veri): le librerie x86 di ONNX Runtime servirebbero solo agli emulatori (~90 MB).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

@@ -107,12 +107,16 @@ class Presence(
         }
         cm.openCamera(id, object : CameraDevice.StateCallback() {
             override fun onOpened(device: CameraDevice) {
+                // Fermata mentre la fotocamera si apriva (es. sofIA chiusa subito): richiudila e basta.
+                val r = reader
+                if (!running || r == null) { runCatching { device.close() }; return }
                 camera = device
                 @Suppress("DEPRECATION")
-                device.createCaptureSession(listOf(reader!!.surface), object : CameraCaptureSession.StateCallback() {
+                device.createCaptureSession(listOf(r.surface), object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(s: CameraCaptureSession) {
+                        if (!running) { runCatching { s.close() }; return }
                         session = s
-                        val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(reader!!.surface) }
+                        val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(r.surface) }
                         runCatching { s.setRepeatingRequest(req.build(), null, handler) }.onFailure { retryLater() }
                         Log.i(TAG, "fotocamera accesa (${size.width}x${size.height})")
                     }

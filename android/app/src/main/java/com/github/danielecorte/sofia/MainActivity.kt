@@ -133,13 +133,25 @@ class MainActivity : Activity() {
 
     private fun buildUi() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(40)) }
-        setContentView(ScrollView(this).apply { addView(root) })
+        val scroll = ScrollView(this).apply { addView(root) }
+        setContentView(scroll)
+        // Android 15: la pagina va da bordo a bordo, sotto la barra del titolo e quella dei tasti.
+        if (android.os.Build.VERSION.SDK_INT >= 35) scroll.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        scroll.clipToPadding = false
 
         status = TextView(this).apply { textSize = 15f; setPadding(0, dp(4), 0, dp(8)) }
         root.addView(status)
         button("▶  Avvia sofIA") { startSofia() }
         if (!Kiosk.active(this)) {
-            button("Ferma sofIA") { OverlayService.command(this, OverlayService.ACTION_STOP); root.postDelayed({ refreshStatus() }, 300) }
+            button("Ferma sofIA") {
+                // Se non è attiva non c'è niente da fermare (il comando la avvierebbe solo per chiuderla).
+                if (OverlayService.running) OverlayService.command(this, OverlayService.ACTION_STOP)
+                root.postDelayed({ refreshStatus() }, 300)
+            }
         }
         note("Quando è attiva copre lo schermo. Si riduce a una bolla quando le chiedi di mostrarti il calendario, " +
             "Home Assistant o un'altra app (o se glielo chiedi, o dal menu: tieni premuto su di lei). Tocca la bolla per riaverla.")
