@@ -326,6 +326,8 @@ function bone(name) {
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
+  // Su Android, ridotta a bolla, la scena sta in una finestra di 1 pixel: inutile animarla (la voce va avanti lo stesso).
+  if (window.innerWidth <= 2) return;
   const t = clock.elapsedTime;
 
   if (vrm) {

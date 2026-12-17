@@ -157,9 +157,15 @@ function buildPanel() {
     sel.addEventListener('change', () => { look[id] = sel.value; update(true); });
   }
   $('extra-color').addEventListener('input', () => { look.extraColor = $('extra-color').value; update(); });
-  for (const k of ['head', 'smile']) {
-    $(k).addEventListener('input', () => { look[k] = Number($(k).value); update(k === 'smile'); });
-  }
+  // Testa e sorriso non toccano i colori: niente ricolorazione (lenta sui tablet) a ogni passo del cursore.
+  // Il sorriso lo applica animate() a ogni fotogramma; la testa basta scalarla (orecchie e corna sono attaccate a lei).
+  $('smile').addEventListener('input', () => { look.smile = Number($('smile').value); refreshPanel(); });
+  $('head').addEventListener('input', () => {
+    look.head = Number($('head').value);
+    vrm?.humanoid.getRawBoneNode('head')?.scale.setScalar(look.head);
+    refreshPanel();
+  });
+  $('head').addEventListener('change', () => frame());
   refreshPanel();
 }
 
