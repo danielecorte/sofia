@@ -6,6 +6,7 @@
         content="default-src 'self'; script-src 'self' 'sha256-nFmeOoB0+7XZgZGCMBk1c1D3Eu3I9AvE8EkVArGrfdE='; style-src 'self' 'unsafe-inline'; connect-src ws://127.0.0.1:* ws://localhost:* https://api.open-meteo.com blob: data:; img-src 'self' blob: data:; media-src blob: data:">
   <title>sofIA</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="tastiera.css">
   <script type="importmap">
     {
       "imports": {
@@ -32,6 +33,7 @@
   </form>
   <canvas id="scene"></canvas>
   <div id="resize-grip" title="Trascina per ridimensionare (oppure Ctrl + rotellina)"></div>
+  <script src="tastiera.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

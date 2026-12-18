@@ -367,7 +367,11 @@ function log(text) {
 
 let lastResult = null;
 window.setup.onEvent((ev) => {
-  if (ev.event === 'step') {
+  if (ev.event === 'phone-value') {
+    window.Tastiera?.phoneValue(ev.value);
+  } else if (ev.event === 'phone-closed') {
+    window.Tastiera?.phoneClosed();
+  } else if (ev.event === 'step') {
     $('step-title').textContent = `${ev.index + 1}/${ev.total}  ${ev.title}`;
     $('bar').max = ev.total;
     $('bar').value = ev.index;
@@ -515,6 +519,10 @@ $('btn-net-new').addEventListener('click', () => {
   } catch (e) {
     document.body.textContent = `Impossibile avviare la configurazione: ${e.message}`;
     return;
+  }
+  // Chiosco (solo touch): tastiera a schermo, e le chiavi lunghe si possono mandare dal telefono.
+  if (info.kiosk) {
+    window.Tastiera.init({ phone: { start: (o) => window.setup.phoneStart(o), stop: () => window.setup.phoneStop() } });
   }
   pages = info.mode === 'first-run'
     ? ['welcome', 'brain', 'avatar', 'options', 'progress', 'done']

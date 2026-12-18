@@ -11,5 +11,7 @@ contextBridge.exposeInMainWorld('setup', {
   openKeysPage: (provider) => ipcRenderer.invoke('setup:open-keys-page', provider),
   run: (opts) => ipcRenderer.invoke('setup:run', opts),
   finish: () => ipcRenderer.invoke('setup:finish'),
+  phoneStart: (opts) => ipcRenderer.invoke('setup:phone-start', opts),
+  phoneStop: () => ipcRenderer.invoke('setup:phone-stop'),
   onEvent: (cb) => ipcRenderer.on('setup:event', (_e, ev) => cb(ev)),
 });

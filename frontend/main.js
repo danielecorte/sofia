@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 const { initUpdates, checkForUpdates, RELEASES_PAGE } = require('./updates');
+const telefono = require('./telefono');
 
 const ROOT = path.resolve(__dirname, '..');
 // Variabili per lo sviluppo: SOFIA_*, oppure il nome storico WAIFU_*.
@@ -581,6 +582,7 @@ function openSetup(firstRun) {
   setupWin.once('ready-to-show', () => setupWin.show());
   setupWin.on('closed', () => {
     setupWin = null;
+    telefono.stop();
     // Primo avvio chiuso senza finire: se manca la configurazione non c'è niente da mostrare.
     if (firstRun && !win && !quitting) app.quit();
   });
@@ -599,7 +601,7 @@ function setupHandle(channel, fn) {
 
 setupHandle('setup:info', async () => {
   const profile = JSON.parse(await runBackendTool(['profile']));
-  return { ...profile, mode: setupWin.setupMode, autostart: getAutostart(), platform: process.platform, dataDir: DATA_DIR };
+  return { ...profile, mode: setupWin.setupMode, autostart: getAutostart(), platform: process.platform, dataDir: DATA_DIR, kiosk: KIOSK };
 });
 
 setupHandle('setup:pick-model', async () => {
@@ -689,6 +691,18 @@ setupHandle('setup:run', async (e, opts) => {
   }
   return { ok: result?.event === 'done' };
 });
+
+// Chiosco: un campo scritto dal telefono (codice QR). Il testo arriva alla procedura come evento «phone-value».
+setupHandle('setup:phone-start', async (e, opts) => {
+  if (!KIOSK) throw new Error('solo nel chiosco');
+  const send = (ev) => { if (!e.sender.isDestroyed()) e.sender.send('setup:event', ev); };
+  return telefono.start(
+    { label: String(opts?.label || ''), secret: !!opts?.secret },
+    (value) => send({ event: 'phone-value', value }),
+    () => send({ event: 'phone-closed' }),
+  );
+});
+setupHandle('setup:phone-stop', () => telefono.stop());
 
 setupHandle('setup:finish', async () => {
   const mode = setupWin.setupMode;

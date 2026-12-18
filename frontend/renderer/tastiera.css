@@ -1,0 +1,90 @@
+/* Tastiera a schermo del chiosco (tastiera.js). */
+#tastiera {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  background: rgba(32, 24, 40, 0.96);
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.35);
+  user-select: none;
+  touch-action: manipulation;
+  font: 500 24px system-ui, "Noto Sans", sans-serif;
+}
+#tastiera.open { display: flex; }
+.tk-row { display: flex; gap: 8px; justify-content: center; }
+.tk {
+  flex: 1 1 0;
+  max-width: 110px;
+  height: 64px;
+  border: 0;
+  border-radius: 10px;
+  background: #4a3f55;
+  color: #fff;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  position: relative;
+  touch-action: manipulation;
+}
+.tk.down, .tk:active { background: #e0457b; }
+.tk.acc::after { content: "·"; position: absolute; top: 2px; right: 8px; font-size: 18px; opacity: 0.6; }
+.tk-fn { background: #352b3f; font-size: 22px; }
+.tk-wide { flex-grow: 1.6; max-width: 170px; }
+.tk-space { flex-grow: 5; max-width: 560px; }
+.tk-enter { background: #e0457b; font-size: 20px; }
+.tk-fn.on { background: #6d5a80; }
+.tk-fn.lock { background: #e0457b; }
+.tk-url .tk { height: 52px; font-size: 19px; background: #3d3347; }
+.tk-small { max-width: 130px; }
+
+.tk-popup {
+  position: fixed;
+  z-index: 1001;
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #2b2233;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  font: 500 26px system-ui, sans-serif;
+}
+.tk-popup .tk { width: 64px; flex: none; }
+
+/* Il contenuto non finisce sotto la tastiera. */
+body.tastiera-aperta:has(> main) { padding-bottom: var(--tastiera-h, 0px); }
+body.tastiera-aperta #text-form { bottom: calc(var(--tastiera-h, 0px) + 14px); }
+
+/* Codice QR per scrivere dal telefono. */
+.tk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1002;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 14, 26, 0.7);
+}
+.tk-card {
+  background: #fbf7fa;
+  color: #2b2330;
+  border-radius: 18px;
+  padding: 24px 30px;
+  max-width: 560px;
+  text-align: center;
+  font: 17px/1.45 system-ui, sans-serif;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+}
+.tk-card h2 { margin: 0 0 14px; font-size: 21px; }
+.tk-qr { width: 300px; height: 300px; margin: 0 auto; display: flex; align-items: center; justify-content: center; font-size: 40px; color: #b8a9c4; }
+.tk-qr svg { width: 100%; height: 100%; }
+.tk-card .tk-url { font: 14px ui-monospace, monospace; color: #6b5d66; word-break: break-all; margin: 10px 0 4px; }
+.tk-hint { color: #6b5d66; font-size: 15px; }
+.tk-cancel {
+  font: inherit; font-size: 18px; padding: 12px 40px; margin-top: 8px; border-radius: 10px;
+  border: 1px solid #cdbfc8; background: #fff; color: #2b2330;
+}

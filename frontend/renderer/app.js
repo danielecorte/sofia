@@ -10,6 +10,7 @@ import STIRACCHIARSI from './mocap/stiracchiarsi.js';
 
 const $ = (id) => document.getElementById(id);
 const cfg = await window.sofia.getConfig();
+if (cfg.kiosk) window.Tastiera?.init(); // solo touch: tastiera a schermo per «Scrivimi qualcosa…»
 let look = normalizeLook(cfg.look); // aspetto personalizzato con l'editor
 
 // ------------------------------------------------------------------ scena
