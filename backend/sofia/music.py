@@ -130,7 +130,7 @@ class MusicEar:
     HOP = 240                      # 15 ms
     WIN = 512
     SECONDS = 8                    # finestra di analisi
-    MIN_BPM, MAX_BPM = 70, 180
+    MIN_BPM, MAX_BPM = 70, 200     # fino al ska e al punk veloci
 
     def __init__(self):
         self._q: queue.Queue[tuple[np.ndarray, float]] = queue.Queue(maxsize=400)
@@ -153,6 +153,11 @@ class MusicEar:
         edges = np.unique(np.geomspace(3, 160, 25).astype(int))
         self._bands = list(zip(edges[:-1], edges[1:]))
         self._n_low = sum(1 for _, b in self._bands if b <= 9)  # fino a ~280 Hz
+        # Ogni banda rispetto a sé stessa: il livello recente (picco che cala in ~5 s) e la media dei suoi attacchi.
+        # Così contano allo stesso modo bande forti e deboli: un microfono da conferenza o le casse di un PC
+        # tagliano i bassi, e senza la grancassa il battito si legge dalle bande che restano.
+        self._peak = np.full(len(self._bands), 1e-6)
+        self._rise_avg = np.full(len(self._bands), 1e-3)
         threading.Thread(target=self._loop, daemon=True, name="orecchio-musica").start()
 
     def feed(self, samples: np.ndarray):
@@ -178,9 +183,13 @@ class MusicEar:
     def _analyze_frame(self, frame: np.ndarray):
         rms = float(np.sqrt(np.mean(frame * frame)) + 1e-9)
         spec = np.abs(np.fft.rfft(frame * self._window))
-        bands = np.log(1e-4 + np.array([spec[a:b].sum() for a, b in self._bands]))
+        energy = np.array([spec[a:b].sum() for a, b in self._bands])
+        self._peak = np.maximum(energy, self._peak * 0.997)
+        bands = np.log1p(20 * energy / (self._peak + 1e-9))
         rise = np.zeros_like(bands) if self._prev is None else np.maximum(0.0, bands - self._prev)
         self._prev = bands
+        self._rise_avg += 0.003 * (rise - self._rise_avg)  # media su ~5 s
+        rise = rise / (self._rise_avg + 1e-3)
         self._onset.append(float(rise.sum()))
         self._low.append(float(rise[: self._n_low].sum()))
         self._db.append(20 * np.log10(rms))
@@ -208,7 +217,9 @@ class MusicEar:
         lags = np.arange(lo, hi)
         bpms = 60 / (lags * hop_s)
         weight = np.exp(-0.5 * (np.log2(bpms / 120) / 0.9) ** 2)   # preferisce tempi intorno a 120
-        i = int(np.argmax(ac[lo:hi] * weight))
+        # Conta anche il battito dopo: un tempo falso (2/3 o 3/2 di quello vero) torna una volta sola, quello vero sempre.
+        twice_ac = np.array([ac[2 * L] if 2 * L < len(ac) else 0.0 for L in lags])
+        i = int(np.argmax((ac[lo:hi] + 0.5 * np.maximum(0.0, twice_ac)) * weight))
         lag = float(lags[i])
         if 0 < i < len(lags) - 1:  # interpolazione parabolica: tempo più preciso
             a, b, c = ac[lo + i - 1], ac[lo + i], ac[lo + i + 1]
@@ -218,7 +229,8 @@ class MusicEar:
         self.strength = float(ac[lo + i])
         # Battito vero: picco forte e ripetuto al doppio del periodo.
         twice = int(round(2 * lag))
-        rhythmic = self.strength > 0.19 and twice < len(ac) and ac[twice] > 0.1
+        # (un picco molto netto basta da solo: in certi passaggi il battito doppio si perde tra gli strumenti)
+        rhythmic = self.strength > 0.25 or (self.strength > 0.19 and twice < len(ac) and ac[twice] > 0.1)
         music = bool(continuous and rhythmic)
         if music:
             bpm = 60 / (lag * hop_s)
