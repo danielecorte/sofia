@@ -143,6 +143,12 @@ export function initKiosk({ send, fit }) {
   document.body.classList.add('kiosk');
   const boot = bootScreen();
 
+  // Per il registro della grafica (main.js): ogni secondo, quanti fotogrammi sono stati disegnati.
+  let frames = 0;
+  const countFrame = () => { frames++; requestAnimationFrame(countFrame); };
+  requestAnimationFrame(countFrame);
+  setInterval(() => { window.sofia.frameStats?.(frames); frames = 0; }, 1000);
+
   // ------------------------------------------------------------ sfondo
   const snow = snowfall();
   let background = 'automatico';

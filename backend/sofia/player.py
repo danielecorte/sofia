@@ -57,21 +57,35 @@ class Player:
             "--ytdl-format=bestaudio/best",
             f"ytdl://ytsearch{self.results}:{query}",
         ]
+        # Gli errori di mpv (e di yt-dlp, che mpv avvia) in un file: se non parte niente, il motivo va nel log.
+        err = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                                         stderr=err, start_new_session=True)
         except OSError as e:
+            err.close()
             return f"Non riesco ad avviare il lettore: {e}"
         self.query = query
         # La ricerca su YouTube richiede qualche secondo: aspetta che parta davvero (o che fallisca).
         deadline = time.time() + 25
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                return f"Non ho trovato niente da suonare per «{query}»."
+                err.seek(0)
+                lines = [ln.strip() for ln in err.read().splitlines() if ln.strip()]
+                err.close()
+                print(f"[musica] mpv è uscito (codice {self.proc.returncode}) cercando «{query}»")
+                for ln in lines[-6:]:
+                    print(f"[musica]   {ln[:300]}")
+                if any("not a bot" in ln for ln in lines):
+                    return (f"YouTube non mi lascia suonare «{query}»: mi chiede di dimostrare che non sono un "
+                            "programma. Di solito passa da solo: riprova fra qualche minuto.")
+                return f"Il lettore si è chiuso senza suonare niente per «{query}» (il motivo è nel registro)."
             title = self._get("media-title")
             if title and not str(title).startswith("ytsearch"):
+                err.close()
                 return f"Sto suonando: {title} (ricerca «{query}», {self.results} brani)."
             time.sleep(0.5)
+        err.close()
         return f"Sto cercando «{query}»: partirà tra poco."
 
     def control(self, action: str, level: int | None = None) -> str:

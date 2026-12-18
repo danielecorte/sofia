@@ -544,7 +544,9 @@ if [ "$(tty)" = /dev/tty1 ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
   mkdir -p "$HOME/.cache"
   # sofIA ascolta dal microfono senza eco (pipewire.conf.d/60-sofia-eco.conf), appena PipeWire è pronto.
   for i in 1 2 3 4 5 6 7 8 9 10; do pactl set-default-source sofia-microfono 2>/dev/null && break; sleep 1; done
-  cage -d -s -- /usr/bin/sofia-chiosco >> "$HOME/.cache/sofia-chiosco.log" 2>&1
+  # Niente commit atomici di DRM: con la grafica Intel del NUC cage ogni tanto riceveva «Atomic commit failed:
+  # Device or resource busy» e lo schermo restava fermo mentre sofIA continuava a parlare.
+  WLR_DRM_NO_ATOMIC=1 cage -d -s -- /usr/bin/sofia-chiosco >> "$HOME/.cache/sofia-chiosco.log" 2>&1
   sleep 3
   exit
 fi

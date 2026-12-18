@@ -307,6 +307,8 @@ class Assistant:
                     self.spontaneous.append(msg)
             elif kind == "workspace":
                 self._set_workspace(str(msg.get("path", "")))
+            elif kind == "avatar_parts" and isinstance(msg.get("parts"), list):
+                self.toolbox.avatar_parts = msg["parts"][:40]
             elif kind == "music_control" and self.toolbox.player:
                 # Tasti del brano in corso (chiosco). mpv risponde subito, ma lo stop aspetta che il processo esca.
                 action = str(msg.get("action", ""))

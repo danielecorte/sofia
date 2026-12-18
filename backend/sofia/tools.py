@@ -12,6 +12,7 @@ import email.utils
 import imaplib
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -295,6 +296,8 @@ class ToolBox:
     ui: Callable[[dict], None] = lambda msg: None  # messaggi all'avatar (pannelli del chiosco, brano in corso)
     player: Any = None   # lettore musicale in uso (player.Player o spotify.Spotify), se c'è
     who: Callable[[], str] = lambda: ""  # nome di chi sta parlando (persone di casa), "" se non lo sa
+    avatar_parts: list = field(default_factory=list)  # parti ricolorabili dell'avatar [{id, label}], le manda lui
+    look_changes: int = 0  # cambi d'aspetto fatti a voce e non annullati (per undo)
 
     def __post_init__(self):
         t = self.cfg["tools"]
@@ -336,6 +339,8 @@ class ToolBox:
                 _obj({"target": {"type": "string", "description": "URL o nome dell'applicazione"}}, ["target"]),
                 lambda target: open_target(target, apps),
             ))
+        if t.get("look", True):
+            self._add_look_tools()
         if t.get("music", True):
             self._add_music_tools()
         if t.get("media"):
@@ -893,6 +898,98 @@ class ToolBox:
                 _obj({}, []),
                 lambda: show_page(home),
             ))
+
+    def _add_look_tools(self):
+        orecchie = {"nessuna": "", "gatto": "cat", "volpe": "fox", "coniglio": "bunny", "orsetto": "bear"}
+        code = {"nessuna": "", "gatto": "cat", "volpe": "fox"}
+        corna = {"nessuna": "", "diavoletto": "devil"}
+        parti = {"hair": "capelli", "brow": "sopracciglia", "eyes": "occhi", "skin": "pelle", "tops": "maglia",
+                 "onepiece": "vestito intero", "bottoms": "gonna o pantaloni", "legs": "calze", "shoes": "scarpe",
+                 "accessory": "accessori (fiocchi, cravatte, cerchietti)"}
+        hex_re = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+        def change_look(colors: dict | None = None, ears: str | None = None, tail: str | None = None,
+                        horns: str | None = None, extra_color: str | None = None, head: float | None = None,
+                        smile: float | None = None, reset: bool = False, undo: bool = False) -> str:
+            have = {p.get("id"): p.get("label") for p in self.avatar_parts if isinstance(p, dict)}
+            msg: dict = {"type": "look"}
+            done: list[str] = []
+            if undo:
+                if not self.look_changes:
+                    return "Non ho cambiato niente del mio aspetto da quando sono accesa: non c'è niente da annullare."
+                self.look_changes -= 1
+                self.ui({"type": "look", "undo": True})
+                return "Fatto: sono tornata com'ero prima dell'ultimo cambio."
+            if reset:
+                msg["reset"] = True
+                done.append("aspetto originale")
+            if colors:
+                if not isinstance(colors, dict):
+                    return "colors deve essere un oggetto {parte: colore}."
+                missing = [k for k in colors if have and k not in have]
+                if missing:
+                    elenco = ", ".join(f"{k} ({have[k]})" for k in have)
+                    return (f"Il mio modello non ha queste parti: {', '.join(missing)}. Posso ricolorare solo: "
+                            f"{elenco}. Non posso aggiungere o togliere vestiti, solo cambiarne il colore.")
+                msg["colors"] = {}
+                for part, value in colors.items():
+                    value = str(value).strip()
+                    if value.lower() == "originale":
+                        msg["colors"][part] = ""
+                    elif hex_re.match(value):
+                        msg["colors"][part] = value.lower()
+                    else:
+                        return f"Colore non valido per {part}: usa #rrggbb oppure «originale»."
+                    done.append(f"{parti.get(part) or have.get(part) or part} {value}")
+            for key, value, table in (("ears", ears, orecchie), ("tail", tail, code), ("horns", horns, corna)):
+                if value is not None:
+                    if value not in table:
+                        return f"Valori per {key}: " + ", ".join(table) + "."
+                    msg[key] = table[value]
+                    done.append(f"{key}: {value}")
+            if extra_color is not None:
+                if not hex_re.match(str(extra_color)):
+                    return "extra_color deve essere #rrggbb."
+                msg["extraColor"] = str(extra_color).lower()
+                done.append(f"orecchie e coda {extra_color}")
+            if head is not None:
+                msg["head"] = max(0.8, min(1.3, float(head)))
+                done.append(f"testa {msg['head']:.2f}")
+            if smile is not None:
+                msg["smile"] = max(0.0, min(0.5, float(smile)))
+                done.append(f"sorriso {msg['smile']:.2f}")
+            if not done:
+                return "Non hai indicato nessun cambiamento."
+            self.ui(msg)
+            self.look_changes += 1
+            return "Fatto (resta salvato anche dopo il riavvio): " + "; ".join(done) + "."
+
+        self._add(Tool(
+            "change_look",
+            "Cambia il TUO aspetto, quello dell'avatar sullo schermo («tingiti i capelli di verde», «mettiti la gonna "
+            "azzurra», «fatti le orecchie da gatto»). Puoi solo ricolorare le parti che hai già "
+            "e aggiungere orecchie, coda o corna: non puoi mettere o togliere vestiti. Traduci il colore detto in "
+            "#rrggbb (verde #2e9e44, azzurro #6ec6f0, blu #2f5bd3, rosso #d62f3a, rosa #f29ac0, viola #8a4fd0, nero "
+            "#222222, bianco #f2f2f2, biondo #e8c872, castano #7a4a2a...); undo=true annulla l'ultimo cambio («torna com'eri», «non mi "
+            "piace»: usalo una volta per ogni cambio da annullare); «originale» rimette il colore del modello di una "
+            "parte e reset=true tutto il modello com'era in origine, anche i colori scelti nell'editor: usali solo se "
+            "lo chiedono. Parti: hair capelli, brow sopracciglia, eyes occhi, "
+            "skin pelle, tops maglia o gilet, onepiece vestito intero, bottoms gonna o pantaloni, legs calze, shoes "
+            "scarpe, accessory fiocchi e cravatte. Se una parte non c'è, lo strumento ti dice quali ci sono.",
+            _obj({
+                "colors": {"type": "object", "description": "parte -> colore #rrggbb oppure \"originale\", "
+                           "es. {\"hair\": \"#2e9e44\"}", "additionalProperties": {"type": "string"}},
+                "ears": {"type": "string", "enum": list(orecchie)},
+                "tail": {"type": "string", "enum": list(code)},
+                "horns": {"type": "string", "enum": list(corna)},
+                "extra_color": {"type": "string", "description": "colore di orecchie e coda, #rrggbb"},
+                "head": {"type": "number", "description": "grandezza della testa, 0.8-1.3 (1 = normale)"},
+                "smile": {"type": "number", "description": "sorriso a riposo, 0-0.5 (0 = nessuno)"},
+                "undo": {"type": "boolean", "description": "true = annulla l'ultimo cambio (gli altri campi si ignorano)"},
+                "reset": {"type": "boolean", "description": "true = tutto il modello com'era in origine (poi si applica il resto)"},
+            }, []),
+            change_look,
+        ))
 
     def _add_network_tools(self):
         from .network import open_file

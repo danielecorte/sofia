@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { animateExtras, applyLook, headTop, normalizeLook } from './look.js';
+import { animateExtras, applyLook, applyLookLive, findParts, headTop, normalizeLook } from './look.js';
 import { initKiosk } from './kiosk.js';
 import { createRetarget } from './mocap.js';
 import ALZARSI from './mocap/alzarsi.js';
@@ -93,6 +93,7 @@ async function loadVRM(buffer) {
   }
   vrm = loaded;
   look = applyLook(vrm, cfg.look);
+  sendParts();
   axisFlip = loaded.meta?.metaVersion === '0' ? -1 : 1;
   scene.add(vrm.scene);
   if (vrm.lookAt) vrm.lookAt.target = lookTarget;
@@ -820,12 +821,39 @@ function send(msg) {
 
 function connect() {
   ws = new WebSocket(cfg.wsUrl);
-  ws.onopen = () => send({ type: 'hello' });
+  ws.onopen = () => { send({ type: 'hello' }); sendParts(); };
   ws.onclose = () => {
     setState('offline');
     setTimeout(connect, 2000);
   };
   ws.onmessage = (ev) => handleMessage(JSON.parse(ev.data));
+}
+
+// Parti dell'avatar che si possono ricolorare a voce (il backend le passa allo strumento change_look).
+function sendParts() {
+  if (!vrm) return;
+  send({ type: 'avatar_parts', parts: findParts(vrm).map((p) => ({ id: p.id, label: p.label })) });
+}
+
+// Cambio d'aspetto chiesto a voce: si parte dal look attuale, si applica subito e si salva come con l'editor.
+// msg = { undo, reset, colors: { parte: "#rrggbb" | "" }, ears, tail, horns, extraColor, head, smile } (campi facoltativi)
+const lookHistory = []; // look precedenti, per «torna com'eri prima» (solo finché l'app resta aperta)
+
+function changeLook(msg) {
+  if (!vrm) return;
+  if (msg.undo && !lookHistory.length) return;
+  const prev = normalizeLook(look);
+  const next = msg.undo ? lookHistory.pop() : msg.reset ? normalizeLook(null) : normalizeLook(look);
+  if (!msg.undo) lookHistory.push(prev) > 20 && lookHistory.shift();
+  for (const [part, hex] of Object.entries(msg.colors || {})) {
+    if (hex) next.colors[part] = hex;
+    else delete next.colors[part];
+  }
+  for (const k of ['ears', 'tail', 'horns', 'extraColor', 'head', 'smile']) if (k in msg) next[k] = msg[k];
+  look = applyLookLive(vrm, next);
+  cfg.look = look;
+  frameCamera(); // con le orecchie o la testa più grande cambia l'inquadratura
+  window.sofia.saveLook?.(look);
 }
 
 function handleMessage(msg) {
@@ -838,6 +866,9 @@ function handleMessage(msg) {
       break;
     case 'background':
       kiosk?.setBackground(String(msg.name || ''));
+      break;
+    case 'look':
+      changeLook(msg);
       break;
     case 'sistema':
       kiosk?.systemUpdates(msg);

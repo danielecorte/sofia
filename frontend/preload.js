@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('sofia', {
   closePage: () => ipcRenderer.send('panel-close'),
   onPageInfo: (cb) => ipcRenderer.on('page-info', (_e, info) => cb(info)),
   backgroundChanged: (name) => ipcRenderer.send('background-changed', name),
+  saveLook: (look) => ipcRenderer.send('look-save', look),
   clockChanged: (name) => ipcRenderer.send('clock-changed', name),
   micState: (on) => ipcRenderer.send('mic-state', on),
+  frameStats: (frames) => ipcRenderer.send('frame-stats', frames),
 });

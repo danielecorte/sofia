@@ -241,6 +241,20 @@ export function applyLook(vrm, look, parts = findParts(vrm)) {
   return look;
 }
 
+// Come applyLook, ma con l'avatar già animato (cambi chiesti a voce): orecchie, coda e corna si agganciano alle ossa
+// misurate in posa di riposo, quindi per un istante la posa torna quella di riposo e poi riprende da dov'era.
+export function applyLookLive(vrm, look, parts) {
+  const h = vrm.humanoid;
+  const pose = h.getNormalizedPose();
+  h.resetNormalizedPose();
+  h.update();
+  vrm.scene.updateMatrixWorld(true);
+  const out = applyLook(vrm, look, parts);
+  h.setNormalizedPose(pose);
+  h.update();
+  return out;
+}
+
 // ------------------------------------------------------------------ orecchie, coda e corna
 
 // Misure della testa in posa di riposo (spazio del mondo, il modello guarda verso +Z).

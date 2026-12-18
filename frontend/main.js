@@ -164,12 +164,60 @@ function createKioskWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (devEnv('DEBUG') === '1') {
-    win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}] ${e.message} (${e.sourceId}:${e.lineNumber})`));
-  }
+  // Nel log del chiosco (~/.cache/sofia-chiosco.log) finiscono sempre avvisi ed errori della pagina; tutto con DEBUG=1.
+  const debug = devEnv('DEBUG') === '1';
+  win.webContents.on('console-message', (e) => {
+    if (debug || e.level === 'warning' || e.level === 'error') {
+      logGrafica(`[renderer:${e.level}] ${e.message} (${e.sourceId}:${e.lineNumber})`);
+    }
+  });
   win.on('close', (e) => { if (!quitting) e.preventDefault(); }); // nel chiosco non si chiude
-  // Se il renderer si blocca o si chiude, riparte da solo.
-  win.webContents.on('render-process-gone', () => setTimeout(() => win && !win.isDestroyed() && win.reload(), 1000));
+  win.webContents.on('unresponsive', () => logGrafica('[grafica] la pagina non risponde'));
+  win.webContents.on('responsive', () => logGrafica('[grafica] la pagina risponde di nuovo'));
+  // Se il renderer si chiude, riparte da solo.
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logGrafica(`[grafica] renderer chiuso: ${d.reason} (codice ${d.exitCode}), lo ricarico`);
+    setTimeout(() => win && !win.isDestroyed() && win.reload(), 1000);
+  });
+  win.webContents.on('did-finish-load', () => { frameWatch.lastTick = Date.now(); });
+}
+
+// ---------------------------------------------------------------- registro della grafica (chiosco)
+// La pagina manda ogni secondo quanti fotogrammi ha disegnato (requestAnimationFrame). Così nel log si distingue:
+// - segnali che arrivano ma zero fotogrammi: la pagina è viva, ma il compositore (cage) non le fa più disegnare;
+// - nessun segnale: la pagina stessa è bloccata.
+
+function logGrafica(text) {
+  const t = new Date().toLocaleTimeString('it-IT', { hour12: false });
+  console.log(`${t} ${text}`);
+}
+
+const frameWatch = { lastTick: Date.now(), still: 0, silent: false };
+
+ipcMain.on('frame-stats', (e, frames) => {
+  if (!fromAvatar(e)) return;
+  frameWatch.lastTick = Date.now();
+  if (frameWatch.silent) {
+    frameWatch.silent = false;
+    logGrafica('[grafica] la pagina manda di nuovo segnali');
+  }
+  if (Number(frames) > 0) {
+    if (frameWatch.still >= 3) logGrafica(`[grafica] fotogrammi ripartiti dopo ${frameWatch.still} s fermi`);
+    frameWatch.still = 0;
+  } else if (++frameWatch.still === 3) {
+    logGrafica('[grafica] nessun fotogramma da 3 s: la pagina è viva ma lo schermo non si aggiorna');
+  }
+});
+
+if (KIOSK) {
+  setInterval(() => {
+    const quiet = Date.now() - frameWatch.lastTick;
+    if (!frameWatch.silent && quiet > 5000 && win && !win.isDestroyed()) {
+      frameWatch.silent = true;
+      logGrafica(`[grafica] nessun segnale dalla pagina da ${Math.round(quiet / 1000)} s: la pagina è bloccata`);
+    }
+  }, 2000);
+  app.on('child-process-gone', (_e, d) => logGrafica(`[grafica] processo ${d.type} chiuso: ${d.reason} (codice ${d.exitCode})`));
 }
 
 // ---------------------------------------------------------------- pannello delle pagine (chiosco)
@@ -773,10 +821,10 @@ editorHandle('editor:read-model', () => {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 });
 
-editorHandle('editor:save', (_e, look) => {
+// Salva il look accanto al modello: solo i campi previsti, con valori controllati (il renderer li normalizza di nuovo).
+function saveLook(look) {
   const model = currentModel();
   if (!model) throw new Error('nessun modello');
-  // Solo i campi previsti, con valori controllati (il renderer li normalizza di nuovo quando li legge).
   const clean = { colors: {}, head: 1, smile: 0 };
   for (const [k, v] of Object.entries(look?.colors || {})) {
     if (typeof k === 'string' && k.length <= 120 && /^#[0-9a-f]{6}$/i.test(v)) clean.colors[k] = v;
@@ -790,6 +838,10 @@ editorHandle('editor:save', (_e, look) => {
   clean.horns = pick(look?.horns, ['devil']);
   clean.extraColor = /^#[0-9a-f]{6}$/i.test(look?.extraColor) ? look.extraColor : '#e8a05c';
   fs.writeFileSync(lookFile(model), JSON.stringify(clean, null, 1));
+}
+
+editorHandle('editor:save', (_e, look) => {
+  saveLook(look);
   if (win && !win.isDestroyed()) win.webContents.reload(); // l'avatar riparte col nuovo aspetto
   return true;
 });
@@ -901,6 +953,15 @@ ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect)
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
 ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
 ipcMain.on('background-changed', (e, name) => { if (fromAvatar(e)) kioskBackground = String(name); });
+// Look cambiato a voce: l'avatar l'ha già applicato, qui si salva (niente ricarica).
+ipcMain.on('look-save', (e, look) => {
+  if (!fromAvatar(e)) return;
+  try {
+    saveLook(look);
+  } catch (err) {
+    console.error('Impossibile salvare il look:', err.message);
+  }
+});
 ipcMain.on('clock-changed', (e, name) => { if (fromAvatar(e)) kioskClock = String(name); });
 ipcMain.on('mic-state', (e, on) => { if (fromAvatar(e)) micOn = !!on; });
 
