@@ -20,7 +20,19 @@ def _exit_with_parent():
         time.sleep(2)
         if not psutil.pid_exists(parent) or os.getppid() != parent:
             print("[backend] il programma principale è terminato: esco")
-            os._exit(0)
+            _cleanup_and_exit()
+
+
+def _cleanup_and_exit(*_args):
+    """Uscita con pulizia: musica (mpv) e dispositivi Spotify si registrano con atexit, che però non scatta né con
+    os._exit né col SIGTERM che Electron manda per chiudere il backend (aggiornamenti, riavvii)."""
+    import atexit
+    import os
+
+    try:
+        atexit._run_exitfuncs()
+    finally:
+        os._exit(0)
 
 
 def main():
@@ -63,6 +75,9 @@ def main():
 
     threading.Thread(target=start_assistant, daemon=True, name="assistente").start()
     threading.Thread(target=_exit_with_parent, daemon=True, name="padre").start()
+    import signal
+
+    signal.signal(signal.SIGTERM, _cleanup_and_exit)
     watch(bridge.send, lambda: bridge.state, ear)  # con la musica l'avatar balla
     try:
         asyncio.run(bridge.serve_forever())

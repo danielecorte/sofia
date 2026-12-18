@@ -9,6 +9,7 @@ chiosco. Senza, lo strumento non c'è.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
@@ -20,6 +21,27 @@ import time
 from typing import Callable
 
 DUCK_VOLUME = 25  # % del volume della musica mentre sofIA ascolta o parla
+
+
+def kill_orphans():
+    """mpv rimasti da un backend precedente (aggiornamento, chiusura di colpo): nessuno li comanda più e suonerebbero
+    finché il brano non finisce. Si riconoscono dal socket, che porta il pid del backend che li ha avviati."""
+    try:
+        import psutil
+    except ImportError:
+        return
+    prefix = "--input-ipc-server=" + os.path.join(tempfile.gettempdir(), "sofia-mpv-")
+    for proc in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            arg = next((a for a in proc.info["cmdline"] or [] if a.startswith(prefix)), None)
+            if not arg:
+                continue
+            owner = int(arg[len(prefix):].removesuffix(".sock"))
+            if owner != os.getpid():
+                print(f"[musica] fermo un lettore rimasto da prima (pid {proc.pid})")
+                proc.terminate()
+        except (psutil.Error, ValueError):
+            continue
 
 
 def available() -> bool:
@@ -38,6 +60,8 @@ class Player:
         self._lock = threading.Lock()
         self._last: dict = {}
         threading.Thread(target=self._watch, daemon=True, name="sofia-musica").start()
+        kill_orphans()
+        atexit.register(self.stop, quiet=True)  # alla chiusura del backend la musica si ferma con lui
 
     # -------------------------------------------------------------- comandi
 
