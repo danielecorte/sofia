@@ -14,6 +14,7 @@ from typing import Callable
 
 from .audio import NO_AUDIO_MESSAGE, TOO_LOUD_MESSAGE, Microphone, UtteranceRecorder
 from .llm import create_brain
+from . import sistema
 from .mood import Mood
 from .stt import Transcriber
 from .tools import Tool, ToolBox, _obj
@@ -162,6 +163,12 @@ class Assistant:
         self.bored_since: float | None = None
         self._bored_checked = 0.0
         self._bored_note = ""  # per il primo turno dopo: «eri lì seduta annoiata da N minuti»
+        # Aggiornamenti di sistema (solo chiosco): stato letto da sistema.json, detto una volta per ogni gruppo nuovo.
+        self._sys = {}
+        self._sys_mtime = 0.0
+        self._sys_checked = 0.0
+        self._sys_note = ""
+        self._sys_told: tuple = ()
 
         print("[assistente] caricamento modelli...")
         # Avanzamento per la barra di caricamento del chiosco (lei intanto dorme).
@@ -189,6 +196,8 @@ class Assistant:
             self.toolbox.who = self.family.person_name
         if self.family:
             self._add_family_tools()
+        if sistema.available():
+            self._add_system_tools()
         step(0.95, "Mi sto svegliando…")
         self.brain = create_brain(cfg, self.toolbox)
         self.brain.extra_context = self._extra_context
@@ -238,6 +247,14 @@ class Assistant:
                 self._send_mood()
                 if self.toolbox.player:
                     self.send(self.toolbox.player.now())
+                if self._sys:
+                    self.send({"type": "sistema", **self._sys})
+            elif kind == "sistema_installa":  # dal chiosco: toccata l'icona degli aggiornamenti e detto «sì»
+                if sistema.request("installa"):
+                    self.announcements.append("Va bene, aggiorno il sistema: ci vorrà qualche minuto.")
+            elif kind == "sistema_riavvia":  # dal chiosco: «Riavvio necessario», toccato e detto «sì»
+                self.announcements.append("Riavvio il computer: a tra poco!")
+                threading.Timer(6, sistema.request, ["riavvia"]).start()  # prima saluta
             elif kind == "presence":
                 if len(self.spontaneous) < 5:
                     self.spontaneous.append(msg)
@@ -440,6 +457,9 @@ class Assistant:
         if self._bored_note:
             parts.append(self._bored_note)
             self._bored_note = ""
+        if self._sys_note:
+            parts.append(self._sys_note)
+            self._sys_note = ""
         return " ".join(p for p in parts if p)
 
     def _send_mood(self):
@@ -535,6 +555,76 @@ class Assistant:
             on = self.mic.enabled and now - heard < 600
         self._set_bored(on)
 
+    # -------------------------------------------------------------- aggiornamenti di sistema (chiosco)
+
+    def _check_system(self):
+        """Legge sistema.json quando cambia: lo manda allo schermo e decide cosa dire."""
+        now = time.monotonic()
+        if now - self._sys_checked < 2:
+            return
+        self._sys_checked = now
+        m = sistema.mtime()
+        if not m or m == self._sys_mtime:
+            return
+        self._sys_mtime = m
+        prev, s = self._sys.get("stato"), sistema.read()
+        self._sys = s
+        self.send({"type": "sistema", **s})
+        stato, n = s.get("stato"), int(s.get("pacchetti") or 0)
+        if prev in ("scarico", "installo") and stato == "fatto":
+            done = int(s.get("installati") or 0)
+            text = f"Ho finito di aggiornare il sistema: {done} pacchett{'o' if done == 1 else 'i'} installat{'o' if done == 1 else 'i'}."
+            if s.get("riavvio"):
+                text += " Per completare devo riavviare il computer: dimmi tu quando."
+            self.announcements.append(text)
+        elif prev in ("scarico", "installo") and stato == "errore":
+            self.announcements.append("Non sono riuscita a finire l'aggiornamento del sistema. Riprova più tardi.")
+        elif stato == "disponibili" and n and tuple(s.get("nomi") or ()) != self._sys_told:
+            self._sys_told = tuple(s.get("nomi") or ())
+            self._sys_note = (f"(Novità: {sistema.describe(s)} Dillo all'utente con una frase breve, una volta sola, "
+                              "e chiedi se vuole che li installi adesso. Se dice di sì usa install_system_updates.)")
+            print(f"[sistema] {n} aggiornamenti di sistema disponibili")
+
+    def _add_system_tools(self):
+        def status() -> str:
+            return sistema.describe(sistema.read())
+
+        def install() -> str:
+            s = sistema.read()
+            if s.get("stato") in ("scarico", "installo"):
+                return "Sto già installando gli aggiornamenti."
+            if not int(s.get("pacchetti") or 0):
+                return "Non ci sono aggiornamenti da installare."
+            if not sistema.request("installa"):
+                return "Non riesco a chiedere l'installazione (manca il servizio del chiosco)."
+            return ("Installazione avviata: parte fra qualche secondo e dura alcuni minuti; lo schermo mostra "
+                    "l'avanzamento e quando ho finito lo dico io. Avvisa l'utente in una frase.")
+
+        def reboot() -> str:
+            if not sistema.available():
+                return "Non riesco a riavviare (manca il servizio del chiosco)."
+            threading.Timer(12, sistema.request, ["riavvia"]).start()  # il tempo di salutare
+            return "Il computer si riavvia fra una decina di secondi: saluta brevemente."
+
+        self.toolbox._add(Tool(
+            "system_updates",
+            "Aggiornamenti del sistema operativo (Debian) di questo computer: quanti ce ne sono e se serve riavviare. "
+            "Li cerca e li scarica il sistema da solo; tu li installi solo se l'utente vuole.",
+            _obj({}, []), status,
+        ))
+        self.toolbox._add(Tool(
+            "install_system_updates",
+            "Installa gli aggiornamenti di sistema già scaricati (qualche minuto; intanto lo schermo diventa verde, "
+            "stile Matrix). Solo se l'utente lo chiede o ha detto di sì.",
+            _obj({}, []), install,
+        ))
+        self.toolbox._add(Tool(
+            "restart_computer",
+            "Riavvia il computer (serve dopo certi aggiornamenti di sistema). Solo se l'utente lo chiede.",
+            _obj({}, []), reboot,
+            confirm=lambda a: "Vuoi che riavvii il computer adesso?",
+        ))
+
     def _check_mic(self):
         """Avvisa una volta se la scheda audio smette di mandare blocchi (non: se c'è silenzio)."""
         silent = self.mic.silent_for() > 8
@@ -561,6 +651,7 @@ class Assistant:
                 self._drain_inbox()
                 self._check_mic()
                 self._check_bored()
+                self._check_system()
                 if self.mood and time.monotonic() - self._mood_sent > 60:
                     self._send_mood()  # l'energia cambia con l'ora del giorno
                 if self.announcements:

@@ -279,6 +279,7 @@ function buildWeather() {
   box.append(icon, info);
   let lastKey = '';
   let timer = null;
+  let fails = 0;
 
   async function update() {
     const p = new URLSearchParams({
@@ -304,10 +305,12 @@ function buildWeather() {
       box.title = `Percepita ${Math.round(c.apparent_temperature)}° · umidità ${c.relative_humidity_2m}% · `
         + `vento ${Math.round(c.wind_speed_10m)} km/h`;
       box.classList.remove('hidden', 'stale');
+      fails = 0;
     } catch (e) {
       console.warn('meteo non disponibile:', e.message);
       box.classList.add('stale'); // resta l'ultimo dato, sbiadito
-      timer = setTimeout(update, 2 * 60 * 1000);
+      // All'accensione il Wi-Fi arriva dopo sofIA: i primi tentativi sono ravvicinati.
+      timer = setTimeout(update, (fails += 1) <= 10 ? 20 * 1000 : 2 * 60 * 1000);
       return;
     }
     timer = setTimeout(update, METEO_OGNI);

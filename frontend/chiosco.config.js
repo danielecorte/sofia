@@ -16,5 +16,7 @@ module.exports = {
     executableName: 'sofia-chiosco',
     synopsis: 'sofIA in modalità chiosco (dispositivo dedicato)',
   },
+  // Lo script del chiosco viaggia con il pacchetto: l'aggiornamento notturno ne installa la versione nuova.
+  extraResources: [...base.extraResources, { from: '../installer/chiosco/installa_chiosco.sh', to: 'installa_chiosco.sh' }],
   deb: {}, // niente «replaces» dell'edizione per il PC: sono due app diverse
 };

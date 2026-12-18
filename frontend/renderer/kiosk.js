@@ -8,11 +8,13 @@
 //  - avvio: la stessa schermata della barra di Plymouth (installa_chiosco.sh), che continua mentre sofIA carica;
 //    poi si dissolve e lei, che dormiva seduta sul tappeto, si sveglia (app.js);
 //  - orologio (più stili, un tocco cambia stile) e meteo attuale in alto: vedi widgets.js;
+//  - aggiornamenti di sistema: l'etichetta in alto e il tema Matrix mentre installa, vedi aggiornamenti.js;
 //  - sfondi: una stanza, un bosco, il Natale (con la neve), il mare, o la tinta unita. «Automatico» mette quello
 //    di Natale dal 1° dicembre all'Epifania e la stanza nel resto dell'anno. Si sceglie a voce o dal menu.
 // Con un pannello aperto lei si sposta nella colonna a destra e continua a parlare; toccandola si torna a lei.
 
 import { initWidgets } from './widgets.js';
+import { initSystemUpdates } from './aggiornamenti.js';
 
 const DAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre',
@@ -82,14 +84,21 @@ function snowfall() {
   };
 }
 
+const LOGO_SVG = '<svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="avvio-g" x1="0" y1="0" '
+  + 'x2="0" y2="1"><stop offset="0" stop-color="#ee5f8f"/><stop offset="1" stop-color="#cc3576"/></linearGradient></defs>'
+  + '<rect x="20" y="20" width="472" height="472" rx="100" fill="url(#avvio-g)"/>'
+  + '<text x="256" y="362" text-anchor="middle" font-family="DejaVu Sans, Verdana, sans-serif" font-weight="700" '
+  + 'font-size="290" fill="#fff">S</text>'
+  + '<path d="M380 88 L392 124 L428 136 L392 148 L380 184 L368 148 L332 136 L368 124 Z" fill="#ffe08a"/></svg>';
+
 // Schermata di avvio: logo, nome e barra negli stessi punti di quella di Plymouth, così il passaggio non si vede.
 // La barra di Plymouth arriva a metà (il sistema); qui va dalla metà alla fine: il modello 3D e il backend.
 function bootScreen() {
   const box = el('div');
   box.id = 'avvio';
-  const logo = el('img', 'avvio-logo');
-  logo.src = '../assets/icon-512.png';
-  logo.alt = '';
+  // Il logo (assets/icon-512.png) disegnato qui: nel pacchetto dell'app c'è solo l'icona piccola.
+  const logo = el('div', 'avvio-logo');
+  logo.innerHTML = LOGO_SVG;
   const bar = el('div', 'avvio-bar');
   const fill = el('div', 'avvio-fill');
   bar.append(fill);
@@ -149,6 +158,7 @@ export function initKiosk({ send, fit }) {
   setInterval(() => { if (background === 'automatico') setBackground('automatico', false); }, 3600 * 1000);
 
   const widgets = initWidgets();
+  const systemUpdates = initSystemUpdates({ send });
 
   // ------------------------------------------------------------ pannello
   const panel = el('section', 'hidden');
@@ -323,5 +333,6 @@ export function initKiosk({ send, fit }) {
       else if (msg.kind === 'close') closePanel();
     },
     nowPlaying,
+    systemUpdates,
   };
 }

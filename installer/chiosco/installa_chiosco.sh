@@ -8,6 +8,7 @@
 #   sh installa_chiosco.sh --deb FILE.deb     usa un pacchetto sofia-chiosco già scaricato
 #   sh installa_chiosco.sh --aggiorna         aggiorna sofIA, yt-dlp, deno e spotifyd (lo fa da solo ogni notte)
 #   sh installa_chiosco.sh --utente NOME      utente del chiosco (predefinito: sofia, creato se manca)
+#   sh installa_chiosco.sh --servizi          solo il servizio degli aggiornamenti di Debian (vedi sotto)
 # Una copia resta in /usr/local/sbin/sofia-chiosco-aggiorna (la usa l'aggiornamento notturno).
 #
 # Cosa fa:
@@ -22,7 +23,10 @@
 #   - il PC non va mai in sospensione;
 #   - avvio pulito: niente scritte di Debian, solo il logo di sofIA e una barra di caricamento (Plymouth) che
 #     continua nell'app, dove lei dorme e si sveglia quando è pronta (per il menu di GRUB: tieni premuto Shift);
-#   - un timer di systemd aggiorna tutto alle 4:30 e, se sofIA è cambiata, la riavvia.
+#   - un timer di systemd aggiorna tutto alle 4:30 e, se sofIA è cambiata, la riavvia;
+#   - aggiornamenti di Debian: un servizio li cerca e li scarica (10 minuti dopo l'accensione e poi ogni 6 ore),
+#     ma non li installa da solo: sofIA lo dice e li installa quando glielo chiedi (lei non è root: lascia una
+#     richiesta in /var/lib/sofia-chiosco/richieste e il servizio la esegue). Lo stato è in sistema.json, lì accanto.
 # Al primo avvio compare la procedura guidata di sofIA: serve una tastiera per la chiave.
 set -eu
 
@@ -30,15 +34,17 @@ REPO="danielecorte/sofia"
 UTENTE="sofia"
 DEB=""
 AGGIORNA=0
+SERVIZI=0
 # Non «sofia-chiosco»: è il nome dell'app (/usr/bin/sofia-chiosco).
 SCRIPT_INSTALLATO=/usr/local/sbin/sofia-chiosco-aggiorna
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --aggiorna) AGGIORNA=1 ;;
+    --servizi) SERVIZI=1 ;;
     --deb) DEB="$2"; shift ;;
     --utente) UTENTE="$2"; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "Opzione sconosciuta: $1 (vedi --help)"; exit 1 ;;
   esac
   shift
@@ -248,6 +254,216 @@ imposta_grub() {
   fi
 }
 
+# Aggiornamenti di Debian: il programma che li cerca, li scarica e li installa (da root), e i servizi di systemd.
+# sofIA legge lo stato da $STATO_DIR/sistema.json e chiede di installare (o riavviare) con un file in richieste/.
+STATO_DIR=/var/lib/sofia-chiosco
+servizi_sistema() {
+  log "Aggiornamenti di Debian: li cerca da solo, li installa quando lo chiedi a sofIA"
+  mkdir -p "$STATO_DIR/richieste" /usr/local/lib/sofia-chiosco
+  chown "$UTENTE:" "$STATO_DIR/richieste"
+  chmod 755 "$STATO_DIR" "$STATO_DIR/richieste"
+  cat > /usr/local/lib/sofia-chiosco/sistema.py <<'FINE'
+#!/usr/bin/env python3
+"""Aggiornamenti di Debian per il chiosco di sofIA (da root; scritto da installa_chiosco.sh, non modificare).
+
+  sistema.py controlla   apt update, scarica gli aggiornamenti (senza installarli) e scrive quanti sono
+  sistema.py richieste   esegue le richieste di sofIA, file vuoti in richieste/: installa, controlla, riavvia
+
+Lo stato per sofIA, che non è root, è in sistema.json: stato (nessuno, disponibili, scarico, installo, fatto,
+errore), pacchetti (quanti ne restano), nomi, progresso (0-100) e pacchetto durante l'installazione, installati,
+riavvio (serve riavviare il computer).
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+DIR = "/var/lib/sofia-chiosco"
+STATO = DIR + "/sistema.json"
+RICHIESTE = DIR + "/richieste"
+REGISTRO = DIR + "/sistema.log"
+ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C.UTF-8", LANG="C.UTF-8")
+APT = ["-o", "DPkg::Lock::Timeout=300", "-o", "Dpkg::Options::=--force-confdef",
+       "-o", "Dpkg::Options::=--force-confold"]
+# Debian non sempre crea /run/reboot-required: per questi pacchetti serve comunque un riavvio.
+DA_RIAVVIO = ("linux-image", "libc6", "systemd", "dbus", "firmware-", "intel-microcode", "amd64-microcode")
+
+
+def leggi():
+    try:
+        with open(STATO) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def avvio():
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def scrivi(**valori):
+    s = leggi()
+    # «Serve riavviare» vale solo fino al prossimo avvio, comunque avvenga.
+    if s.get("avvio") != avvio():
+        s["riavvio"] = False
+    s.update(valori)
+    s["riavvio"] = bool(s.get("riavvio")) or os.path.exists("/run/reboot-required")
+    s["avvio"] = avvio()
+    s["aggiornato"] = time.time()
+    tmp = STATO + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, STATO)
+
+
+def registra(testo):
+    with open(REGISTRO, "a") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + testo + "\n")
+
+
+def in_attesa():
+    r = subprocess.run(["apt-get", "-s", *APT, "upgrade"], capture_output=True, text=True, env=ENV)
+    return [riga.split()[1] for riga in r.stdout.splitlines() if riga.startswith("Inst ")]
+
+
+def controlla():
+    if leggi().get("stato") in ("scarico", "installo"):
+        return
+    with open(REGISTRO, "a") as log:
+        if subprocess.run(["apt-get", "-q", "update"], stdout=log, stderr=subprocess.STDOUT, env=ENV).returncode:
+            registra("apt-get update non riuscito (rete?)")
+            return
+        pacchetti = in_attesa()
+        if pacchetti:  # scaricati adesso: quando li installa ci mette meno
+            subprocess.run(["apt-get", "-y", "-q", "-d", *APT, "upgrade"], stdout=log, stderr=subprocess.STDOUT,
+                           env=ENV)
+    stato = leggi().get("stato")
+    if not pacchetti and stato in ("fatto", "errore"):
+        scrivi(pacchetti=0, nomi=[], controllato=time.time())  # resta «fatto» finché sofIA non l'ha detto
+    else:
+        scrivi(stato="disponibili" if pacchetti else "nessuno", pacchetti=len(pacchetti), nomi=pacchetti[:60],
+               controllato=time.time())
+    registra(f"controllo: {len(pacchetti)} aggiornamenti")
+
+
+def installa():
+    pacchetti = in_attesa()
+    if not pacchetti:
+        scrivi(stato="nessuno", pacchetti=0, nomi=[])
+        return
+    registra(f"installo {len(pacchetti)} aggiornamenti: {' '.join(pacchetti)}")
+    scrivi(stato="scarico", progresso=0, pacchetto="", pacchetti=len(pacchetti), nomi=pacchetti[:60])
+    r, w = os.pipe()
+    with open(REGISTRO, "a") as log:
+        p = subprocess.Popen(["apt-get", "-y", "-q", *APT, "-o", f"APT::Status-Fd={w}", "upgrade"], pass_fds=(w,),
+                             stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=ENV)
+        os.close(w)
+        ultimo = -1
+        with os.fdopen(r) as stato:
+            for riga in stato:  # «pmstatus:pacchetto:percentuale:descrizione» mentre dpkg installa
+                parti = riga.split(":", 3)
+                if parti[0] == "pmstatus" and len(parti) == 4:
+                    pct = int(float(parti[2]))
+                    if pct != ultimo:
+                        ultimo = pct
+                        scrivi(stato="installo", progresso=pct, pacchetto=parti[1])
+        codice = p.wait()
+    restano = in_attesa()
+    riavvio = any(n.startswith(DA_RIAVVIO) for n in pacchetti)
+    if codice == 0:
+        scrivi(stato="fatto", progresso=100, pacchetto="", installati=len(pacchetti), pacchetti=len(restano),
+               nomi=restano[:60], riavvio=riavvio or leggi().get("riavvio", False))
+    else:
+        scrivi(stato="errore", progresso=0, pacchetto="", pacchetti=len(restano), nomi=restano[:60])
+    registra(f"installazione finita (codice {codice}), ne restano {len(restano)}")
+
+
+def richieste():
+    os.makedirs(RICHIESTE, exist_ok=True)
+    while True:
+        nomi = set(os.listdir(RICHIESTE))
+        if not nomi:
+            return
+        for n in nomi:
+            os.remove(os.path.join(RICHIESTE, n))
+        if "installa" in nomi:
+            installa()
+        elif "controlla" in nomi:
+            controlla()
+        if "riavvia" in nomi:
+            registra("riavvio chiesto da sofIA")
+            scrivi(riavvio=False)
+            subprocess.run(["systemctl", "reboot"])
+            return
+
+
+if __name__ == "__main__":
+    {"controlla": controlla, "richieste": richieste, "installa": installa}[sys.argv[1]]()
+FINE
+  # Un'installazione interrotta (spento a metà) non deve lasciare sofIA in «installo» per sempre.
+  if [ -f "$STATO_DIR/sistema.json" ]; then
+    sed -i 's/"stato": "\(scarico\|installo\)"/"stato": "errore"/' "$STATO_DIR/sistema.json"
+  fi
+  cat > /etc/systemd/system/sofia-chiosco-sistema.service <<EOF
+[Unit]
+Description=Esegue le richieste di sofIA sugli aggiornamenti di Debian
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/sofia-chiosco/sistema.py richieste
+EOF
+  cat > /etc/systemd/system/sofia-chiosco-sistema.path <<EOF
+[Unit]
+Description=Richieste di sofIA sugli aggiornamenti di Debian
+
+[Path]
+DirectoryNotEmpty=$STATO_DIR/richieste
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/sofia-chiosco-controlla.service <<EOF
+[Unit]
+Description=Cerca e scarica gli aggiornamenti di Debian (li installa sofIA, quando glielo chiedi)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/sofia-chiosco/sistema.py controlla
+EOF
+  cat > /etc/systemd/system/sofia-chiosco-controlla.timer <<EOF
+[Unit]
+Description=Cerca gli aggiornamenti di Debian ogni 6 ore
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable -q --now sofia-chiosco-sistema.path sofia-chiosco-controlla.timer
+}
+
+# Lo script stesso arriva con il pacchetto: se è cambiato, la copia installata si aggiorna e rifà i servizi.
+aggiorna_script() {
+  nuovo=/opt/sofIA-chiosco/resources/installa_chiosco.sh
+  if [ -f "$nuovo" ] && ! cmp -s "$nuovo" "$SCRIPT_INSTALLATO"; then
+    log "Aggiorno lo script del chiosco"
+    install -m 755 "$nuovo" "$SCRIPT_INSTALLATO"
+    "$SCRIPT_INSTALLATO" --servizi --utente "$UTENTE" || true
+  fi
+}
+
 riavvia_chiosco() {
   # L'accesso automatico sulla console 1 riparte, e con lui sofIA.
   if systemctl is-active -q getty@tty1.service; then
@@ -256,6 +472,11 @@ riavvia_chiosco() {
 }
 
 # ------------------------------------------------------------------ aggiornamento notturno
+
+if [ "$SERVIZI" -eq 1 ]; then
+  servizi_sistema
+  exit 0
+fi
 
 RIAVVIA_SPOTIFYD=0
 if [ "$AGGIORNA" -eq 1 ]; then
@@ -266,6 +487,7 @@ if [ "$AGGIORNA" -eq 1 ]; then
     log "sofIA (o spotifyd) aggiornata: la riavvio"
     riavvia_chiosco
   fi
+  aggiorna_script
   exit 0
 fi
 
@@ -417,6 +639,8 @@ WantedBy=timers.target
 EOF
 systemctl daemon-reload
 systemctl enable -q --now sofia-chiosco-aggiorna.timer
+
+servizi_sistema
 
 log "Fatto"
 cat <<EOF
