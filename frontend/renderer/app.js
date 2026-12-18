@@ -36,6 +36,7 @@ scene.add(lookTarget);
 
 let vrm = null;
 const clock = new THREE.Clock();
+const frame = { centerY: 1, sitCenterY: 1, shown: null };
 
 function frameCamera() {
   // Inquadra dalla testa ai fianchi, lasciando spazio sopra per il fumetto.
@@ -48,6 +49,10 @@ function frameCamera() {
   const dist = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   camera.position.set(0, centerY, dist);
   camera.lookAt(0, centerY, 0);
+  // Seduta per terra l'inquadratura scende: i piedi restano appena sopra il bordo in basso.
+  frame.centerY = centerY;
+  frame.sitCenterY = Math.min(centerY, -0.24 + height / 2);
+  frame.shown = null;
   lookTarget.position.set(0, headY - 0.05, dist);
   camera.updateMatrixWorld();
   fitBubble(headY);
@@ -87,10 +92,18 @@ async function loadVRM(buffer) {
   vrm.update(0);
   measureLegs();
   frameCamera();
+  if (nap.asleep) { sit.weight = 1; sit.vel = 0; }  // dorme già seduta: niente animazione per sedersi
 }
 
 async function loadDefaultModel() {
+  await loadModelOnce();
+  nap.shownAt = performance.now();
+  kiosk?.boot.model(1);  // chiosco: la schermata di avvio si apre e si vede lei che dorme
+}
+
+async function loadModelOnce() {
   if (!cfg.model) {
+    nap.asleep = false;
     showBubble('', 'Ciao! Trascina qui un modello <b>.vrm</b> (es. creato con VRoid Studio) oppure mettilo in <i>frontend/models/</i>.', true);
     return;
   }
@@ -98,6 +111,7 @@ async function loadDefaultModel() {
     await loadVRM(await window.sofia.readModel(cfg.model));
   } catch (e) {
     console.error(e);
+    nap.asleep = false;
     showBubble('', `Non riesco a caricare il modello: ${e.message}`, true);
   }
 }
@@ -199,6 +213,10 @@ function updateGesture(dt) {
     if (gesture.goal !== THINK) { gesture.goal = THINK; gesture.omega = 4.5; gesture.leanGoal = -0.6; }
   } else if (dance.music && state === 'idle' && vrm) {
     // updateDance sceglie le pose a tempo.
+  } else if (nap.stretch > 0.05) {
+    if (gesture.goal !== STRETCH) { gesture.goal = STRETCH; gesture.omega = 2.4; gesture.leanGoal = 0; }
+  } else if (sit.weight > 0.35 && sit.target) {
+    if (gesture.goal !== HUG) { gesture.goal = HUG; gesture.omega = 3; gesture.leanGoal = 0; }
   } else if (gesture.goal.L !== REST || gesture.goal.R !== REST) {
     gesture.goal = { L: REST, R: REST }; gesture.omega = 4; gesture.leanGoal = 0; gesture.timer = 0.3;
   }
@@ -249,12 +267,133 @@ function syncDance(msg) {
   err -= Math.round(err);
   dance.phaseErr = err;
 }
-const legs = { len: 0.8, hipsY: 0 };
+
+// ------------------------------------------------------------------ annoiata
+// Il backend manda {type:'bored', on}: in casa si parla ma nessuno la chiama da un po'. Si siede per terra con le
+// braccia attorno alle ginocchia e dondola avanti e indietro; ogni tanto sospira. Appena qualcuno la chiama si alza.
+const HUG = {
+  L: pose({ lift: 0.85, open: 0.1, bend: 0.85, twist: 1.0, curl: 0.7, wrist: 0.15 }),
+  R: pose({ lift: 0.85, open: 0.1, bend: 0.85, twist: 1.0, curl: 0.7, wrist: 0.15 }),
+};
+const sit = { on: false, target: 0, weight: 0, vel: 0, rock: 0, sigh: 0, sighAt: 8 };
+// Angoli (rad): cosce su verso il petto, stinchi in avanti fino a terra, piedi piatti davanti al sedere.
+const SIT = { thigh: -2.6, knee: 2.05, foot: 0.55, lean: 0.12, rock: 0.13, rockSeconds: 2.6, drop: -0.05, turn: 0.55 };  // drop: altezza del bacino da terra, sopra le caviglie
+
+// ------------------------------------------------------------------ sonno e risveglio (solo chiosco)
+// All'accensione dorme seduta sul tappeto, con la testa sulle ginocchia, mentre il backend carica i modelli (la
+// barra di caricamento è in kiosk.js). Quando è pronto si sveglia piano: alza la testa, apre gli occhi, li richiude,
+// sbadiglia stiracchiandosi e si alza.
+const nap = { asleep: !!cfg.kiosk, waking: -1, ready: false, shownAt: 0, head: 0, eyes: 0, yawn: 0, stretch: 0 };
+const STRETCH = {
+  L: pose({ lift: 0.3, open: 2.5, bend: 0.45, twist: 0.1, curl: 0.25 }),
+  R: pose({ lift: 0.3, open: 2.5, bend: 0.45, twist: 0.1, curl: 0.25 }),
+};
+const WAKE_STAND = 6.4;  // secondi dall'inizio del risveglio in cui si alza
+const WAKE_END = 8.5;
+
+// Valore a fotogrammi chiave [[t, v], ...], con passaggi morbidi.
+function keyframes(t, keys) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, v1] = keys[i];
+    if (t <= t1) {
+      const [t0, v0] = keys[i - 1];
+      const x = (t - t0) / (t1 - t0);
+      return v0 + (v1 - v0) * x * x * (3 - 2 * x);
+    }
+  }
+  return keys[keys.length - 1][1];
+}
+
+const napSitting = () => nap.asleep || (nap.waking >= 0 && nap.waking < WAKE_STAND);
+
+function updateNap(dt) {
+  if (nap.asleep) {
+    nap.head = 1; nap.eyes = 1; nap.yawn = 0; nap.stretch = 0;
+    // Si sveglia quando il backend è pronto e lei si vede già da un paio di secondi.
+    if (nap.ready && vrm && nap.shownAt && performance.now() - nap.shownAt > 2200) {
+      nap.asleep = false;
+      // Se la stanno già chiamando, niente sbadigli: si alza subito.
+      nap.waking = state === 'idle' ? 0 : WAKE_STAND;
+    }
+    return;
+  }
+  if (nap.waking < 0) return;
+  const w = (nap.waking += dt);
+  nap.head = keyframes(w, [[0.3, 1], [2.3, 0]]);
+  nap.eyes = keyframes(w, [[1.8, 1], [2.6, 0.45], [2.9, 0.95], [3.3, 0.35], [3.8, 0.85], [5.2, 0.85], [5.7, 0.2], [7, 0]]);
+  nap.yawn = keyframes(w, [[3.4, 0], [4.1, 1], [5.0, 1], [5.6, 0]]);
+  nap.stretch = keyframes(w, [[3.5, 0], [4.2, 1], [5.3, 1], [5.9, 0]]);
+  if (state !== 'idle' && w < WAKE_STAND) nap.waking = WAKE_STAND;  // la chiamano: si alza
+  if (w >= WAKE_END) {
+    nap.waking = -1;
+    nap.head = nap.eyes = nap.yawn = nap.stretch = 0;
+    emotion.name = 'happy';  // buongiorno!
+    emotion.until = performance.now() + 2500;
+  }
+}
+
+// «Z z z» sopra la testa mentre dorme.
+const zzz = cfg.kiosk ? document.createElement('div') : null;
+if (zzz) {
+  zzz.id = 'zzz';
+  zzz.className = 'hidden';
+  zzz.innerHTML = '<span>Z</span><span>z</span><span>z</span>';
+  document.body.append(zzz);
+}
+function placeZzz() {
+  if (!zzz) return;
+  const on = nap.asleep && nap.shownAt > 0;
+  zzz.classList.toggle('hidden', !on);
+  if (!on) return;
+  const p = bone('head').getWorldPosition(new THREE.Vector3()).project(camera);
+  const r = canvas.getBoundingClientRect();
+  zzz.style.left = `${r.left + ((p.x + 1) / 2) * r.width + 30}px`;
+  zzz.style.top = `${r.top + ((1 - p.y) / 2) * r.height - 70}px`;
+}
+
+function updateSit(dt) {
+  sit.target = (sit.on && state === 'idle' && !dance.music && vrm) || napSitting() ? 1 : 0;
+  // Si siede piano; si rialza più svelta.
+  [sit.weight, sit.vel] = spring(sit.weight, sit.vel, sit.target, sit.target ? 1.3 : 2.6, dt);
+  if (sit.weight < 0.002 && !sit.target) { sit.weight = 0; sit.vel = 0; return; }
+  if (!napSitting()) sit.rock += (dt / SIT.rockSeconds) * sit.weight;   // dondola ogni 2,6 secondi (non se dorme)
+  // Sospiro: ogni 10-20 secondi la testa ricade un po' e gli occhi si chiudono di più.
+  sit.sighAt -= dt;
+  if (sit.sighAt <= 0 && sit.target && sit.on) { sit.sigh = 1; sit.sighAt = 10 + Math.random() * 10; }
+  sit.sigh = Math.max(0, sit.sigh - dt / 2.2);
+}
+
+/** Seduta per terra, ginocchia al petto, che dondola sul sedere. Pesata da sit.weight (si somma al ballo). */
+function applySit(f) {
+  const w = sit.weight;
+  if (!w) return;
+  const hips = bone('hips');
+  if (!hips) return;
+  const rock = Math.sin(sit.rock * Math.PI * 2) * SIT.rock * w;
+  // Il bacino scende un po' dopo che le gambe hanno cominciato a piegarsi (non come un ascensore).
+  const down = Math.min(1, Math.max(0, (w - 0.15) / 0.85));
+  hips.position.y -= legs.seat * down;
+  hips.rotation.x += (SIT.lean * w + rock) * f;
+  hips.rotation.y += SIT.turn * w;  // di tre quarti: con la gonna, di fronte si vedrebbe troppo
+  for (const s of ['left', 'right']) {
+    const m = s === 'left' ? 1 : -1;
+    const up = bone(s + 'UpperLeg'), low = bone(s + 'LowerLeg'), foot = bone(s + 'Foot');
+    // Le cosce restano dove sono mentre il bacino dondola: si alzano i piedi, come quando si dondola davvero.
+    if (up) { up.rotation.x += (SIT.thigh * w - SIT.lean * w - rock * 0.5) * f; up.rotation.z += m * 0.08 * w * f; }
+    if (low) low.rotation.x += SIT.knee * w * f;
+    if (foot) foot.rotation.x += SIT.foot * w * f;
+  }
+}
+
+const legs = { len: 0.8, hipsY: 0, seat: 0.7 };
 
 function measureLegs() {
   const up = bone('leftUpperLeg'), foot = bone('leftFoot'), hips = bone('hips');
   if (hips) legs.hipsY = hips.position.y;
   if (up && foot) legs.len = up.getWorldPosition(new THREE.Vector3()).distanceTo(foot.getWorldPosition(new THREE.Vector3()));
+  // Per sedersi per terra: quanto scende il bacino perché arrivi appena sopra le caviglie.
+  if (hips && foot) legs.seat = hips.getWorldPosition(new THREE.Vector3()).y - foot.getWorldPosition(new THREE.Vector3()).y - SIT.drop;
 }
 
 function updateDance(dt, t) {
@@ -333,8 +472,11 @@ function animate() {
     // Braccia: lungo i fianchi a riposo (i modelli partono in T-pose), gesti mentre parla.
     const f = axisFlip;
     updateDance(dt, t);
+    updateNap(dt);
+    updateSit(dt);
     updateGesture(dt);
     applyDance(f);
+    applySit(f);
     applyArm('L', gesture.cur.L, f, t);
     applyArm('R', gesture.cur.R, f, t);
 
@@ -344,10 +486,15 @@ function animate() {
     mood.shown.energy += (mood.energy - mood.shown.energy) * Math.min(1, dt * 0.5);
     mood.shown.cheer += (mood.cheer - mood.shown.cheer) * Math.min(1, dt * 0.5);
     const tired = Math.max(0, 0.55 - mood.shown.energy) / 0.5; // 0 = riposata, ~1 = stanchissima
-    breath += dt * 1.6 * (1 - 0.35 * tired);
+    breath += dt * 1.6 * (1 - 0.35 * tired) * (1 - 0.45 * nap.head);  // dorme: respiro lento
     if (spine) spine.rotation.set(Math.sin(breath) * 0.015 * (1 + 0.6 * tired) * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07 - dside * 0.1 * dw,
       (Math.sin(t * 0.7) * 0.02 - dside * 0.1 * dw) * f);
     if (chest) chest.rotation.x = Math.sin(breath + 0.5) * 0.02 * f;
+    const sw = sit.weight;
+    if (spine && sw) spine.rotation.x += (0.18 - 0.08 * Math.sin(sit.sigh * Math.PI)) * sw * f;
+    if (chest && sw) chest.rotation.x += 0.1 * sw * f;
+    if (spine && nap.head) spine.rotation.x += (0.1 * nap.head + Math.sin(breath) * 0.02 * nap.head) * f;
+    if (spine && nap.yawn) spine.rotation.x -= 0.12 * nap.yawn * f;  // sbadigliando si tira indietro
 
     // Testa: inclinata quando ascolta, "pensierosa" quando pensa, annuisce quando parla.
     let tiltZ = 0, tiltX = 0;
@@ -356,6 +503,9 @@ function animate() {
     else if (state === 'speaking') { tiltX = beat.nod * 0.06 + Math.sin(t * 1.7) * 0.02; tiltZ = gesture.lean * -0.04; }
     tiltX += (0.5 + 0.5 * Math.cos(2 * Math.PI * dance.beat)) * 0.1 * dw;   // la testa va a tempo
     if (state === 'idle') tiltX += 0.06 * tired;                               // stanca: testa un po' giù
+    tiltX += (0.12 + 0.1 * sit.sigh) * sw;                                     // annoiata: testa giù
+    tiltZ += (0.14 + Math.sin(t * 0.23) * 0.06) * sw;                         // e piegata di lato
+    tiltX += 0.6 * nap.head - 0.3 * nap.yawn;                                   // dorme sulle ginocchia; sbadiglia
     tiltZ += dside * 0.1 * dw;
     if (head) {
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, tiltZ * f, 0.08);
@@ -364,7 +514,16 @@ function animate() {
     if (neck) neck.rotation.y = Math.sin(t * 0.4) * 0.05;
 
     // Sguardo: in alto di lato quando pensa, altrimenti segue il cursore del mouse.
-    if (state === 'thinking') {
+    if (nap.waking >= 0 && nap.eyes < 0.9) {
+      // Appena sveglia guarda chi c'è davanti allo schermo.
+      const head3 = bone('head').getWorldPosition(new THREE.Vector3());
+      lookTarget.position.lerp(new THREE.Vector3(head3.x, head3.y, camera.position.z), 0.04);
+    } else if (sw > 0.3 && state === 'idle') {
+      // Annoiata: guarda per terra, lo sguardo vaga piano.
+      const head3 = bone('head').getWorldPosition(new THREE.Vector3());
+      const goal = new THREE.Vector3(head3.x + Math.sin(t * 0.31) * 0.9, head3.y - 0.7, camera.position.z);
+      lookTarget.position.lerp(goal, 0.02);
+    } else if (state === 'thinking') {
       const head3 = bone('head').getWorldPosition(new THREE.Vector3());
       const drift = Math.sin(t * 0.7) * 0.15;
       lookTarget.position.lerp(new THREE.Vector3(head3.x - 0.6 + drift, head3.y + 0.55, camera.position.z), 0.05);
@@ -404,14 +563,37 @@ function animate() {
       // Sorriso a riposo scelto nell'editor (le emozioni lo sostituiscono mentre durano).
       if (look.smile && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, look.smile * (1 - emotion.weight * 2)));
       if (state === 'listening' && emotion.weight < 0.1) em.setValue('happy', 0.25);
+      const bw = sit.on ? sw : 0;  // seduta perché annoiata (non perché dorme)
+      if (bw > 0 && emotion.weight < 0.5) {  // annoiata: niente sorriso, un filo di tristezza, palpebre basse
+        em.setValue('happy', (em.getValue('happy') || 0) * (1 - bw));
+        em.setValue('sad', Math.max(em.getValue('sad') || 0, 0.3 * bw));
+        em.setValue('relaxed', Math.max(em.getValue('relaxed') || 0, (0.45 + 0.3 * sit.sigh) * bw));
+      }
+      if (nap.eyes > 0) {  // dorme o si sta svegliando: palpebre giù, viso sereno
+        em.setValue('blink', Math.max(em.getValue('blink') || 0, nap.eyes));
+        em.setValue('happy', (em.getValue('happy') || 0) * (1 - nap.eyes));
+        em.setValue('relaxed', Math.max(em.getValue('relaxed') || 0, 0.4 * nap.head));
+      }
       if (dw > 0 && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, 0.55 * dw));  // si diverte
       // "Mmh...": bocca un po' a cuore mentre pensa.
-      thinkMouth = THREE.MathUtils.lerp(thinkMouth, state === 'thinking' ? 0.22 : 0, 0.06);
+      thinkMouth = THREE.MathUtils.lerp(thinkMouth, state === 'thinking' ? 0.22 : (0.15 + 0.25 * sit.sigh) * (sit.on ? sw : 0), 0.06);  // broncio
       // Lip-sync: apertura dalla voce, con un po' di varietà di vocali.
       const vowel = Math.sin(t * 9) > 0.3 ? 'oh' : 'aa';
       em.setValue('aa', vowel === 'aa' ? mouthLevel : mouthLevel * 0.3);
       em.setValue('oh', vowel === 'oh' ? mouthLevel * 0.8 : 0);
       em.setValue('ou', thinkMouth);
+      if (nap.yawn > 0) {  // sbadiglio
+        em.setValue('aa', Math.max(em.getValue('aa') || 0, 0.9 * nap.yawn));
+        em.setValue('oh', Math.max(em.getValue('oh') || 0, 0.3 * nap.yawn));
+      }
+    }
+    placeZzz();
+    // Inquadratura: scende con lei quando si siede.
+    const camY = frame.centerY + (frame.sitCenterY - frame.centerY) * Math.min(1, sw * 1.15);
+    if (frame.shown !== camY) {
+      camera.position.y = camY;
+      camera.lookAt(0, camY, 0);
+      frame.shown = camY;
     }
     animateExtras(vrm, t);
     vrm.update(dt);
@@ -581,15 +763,28 @@ function handleMessage(msg) {
     case 'background':
       kiosk?.setBackground(String(msg.name || ''));
       break;
+    case 'meteo_luogo':
+      kiosk?.setWeatherPlace(msg);
+      break;
+    case 'clock':
+      kiosk?.setClockStyle(String(msg.style || ''));
+      break;
     case 'mic':
       window.sofia.micState?.(!!msg.enabled);
       kiosk?.micState(!!msg.enabled);
       break;
     case 'state':
       setState(msg.state);
+      if (msg.state !== 'offline') { nap.ready = true; kiosk?.boot.backend(1); }
+      break;
+    case 'loading':
+      kiosk?.boot.backend(msg.progress, msg.text);
       break;
     case 'music':
       syncDance(msg);
+      break;
+    case 'bored':
+      sit.on = !!msg.on;
       break;
     case 'user_text':
       newTurn = true;
@@ -623,6 +818,7 @@ function handleMessage(msg) {
       break;
     case 'error':
       showBubble('', `⚠️ ${msg.message}`, true);
+      if (!nap.ready) kiosk?.boot.error('Qualcosa non va: guarda il messaggio qui sopra.');
       break;
     case 'workspace':
       $('folder').textContent = msg.name ? `${msg.is_file ? '📄' : '📁'} ${msg.name}` : '';
@@ -736,6 +932,7 @@ window.sofia.onTray((action) => {
   else if (action === 'mic-on') send({ type: 'mic', enabled: true });
   else if (action === 'mic-off') send({ type: 'mic', enabled: false });
   else if (action.startsWith('sfondo:')) kiosk?.setBackground(action.slice(7));
+  else if (action.startsWith('orologio:')) kiosk?.setClockStyle(action.slice(9));
 });
 
 // Trascina un .vrm sulla finestra per cambiare avatar.

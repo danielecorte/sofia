@@ -279,3 +279,185 @@ body.panel-open #now-playing { left: 84%; max-width: 30%; }
   cursor: pointer;
 }
 .np-btn:active { background: rgba(255, 255, 255, 0.35); }
+
+/* ------------------------------------------------------------------ chiosco: orologio e meteo (widgets.js) */
+#orologio, #meteo {
+  position: fixed;
+  top: 18px;
+  z-index: 2; /* sotto il fumetto: quando parla, il fumetto copre */
+  color: white;
+  background: rgba(30, 20, 40, 0.5);
+  border-radius: 22px;
+  box-shadow: 0 4px 18px rgba(20, 10, 30, 0.25);
+  backdrop-filter: blur(6px);
+  user-select: none;
+}
+#orologio { left: 18px; padding: 10px 20px 12px; cursor: pointer; text-align: center; }
+#meteo { right: 18px; display: flex; align-items: center; gap: 10px; padding: 8px 18px 8px 8px; }
+#orologio.hidden, #meteo.hidden { display: none; }
+#meteo.stale { opacity: 0.55; }
+#orologio:active { transform: scale(0.97); }
+/* Con un pannello aperto: solo un orologio piccolo nella colonna di sofIA, il meteo sparisce. */
+body.panel-open #meteo { display: none; }
+body.panel-open #orologio { left: auto; right: 12px; top: 12px; transform: scale(0.6); transform-origin: top right; }
+.clk-date { font-size: 17px; opacity: 0.85; margin-top: 2px; }
+.clk-date::first-letter, .neon-date::first-letter { text-transform: uppercase; }
+
+/* digitale */
+.dg-time { font-size: 64px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.dg-sec { font-size: 26px; opacity: 0.7; margin-left: 6px; }
+
+/* analogico */
+#orologio.clk-analogico { padding: 12px 14px 10px; }
+.clk-analogico svg { width: 170px; height: 170px; display: block; margin: 0 auto; }
+.an-face { fill: #fdfbff; stroke: #e2588f; stroke-width: 2.5; }
+.an-tick { stroke: #b8a9c4; stroke-width: 0.6; }
+.an-tick.big { stroke: #2b2233; stroke-width: 1.6; }
+.an-num { font: 600 8px system-ui, sans-serif; fill: #2b2233; text-anchor: middle; }
+.an-hour, .an-min { stroke: #2b2233; stroke-linecap: round; }
+.an-hour { stroke-width: 4; }
+.an-min { stroke-width: 2.6; }
+.an-sec line { stroke: #e2588f; stroke-width: 1; }
+.an-sec circle { fill: #e2588f; }
+.an-pin { fill: white; }
+
+/* flip (cifre a palette) */
+#orologio.clk-flip { background: rgba(20, 15, 25, 0.6); }
+.flip-row { display: flex; align-items: center; gap: 6px; }
+.flip-card {
+  position: relative;
+  width: 58px;
+  height: 80px;
+  font: 700 62px/80px system-ui, sans-serif;
+  perspective: 300px;
+}
+.flip-top, .flip-bottom, .flip-leaf {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  background: #2c2433;
+  border-radius: 8px;
+  color: #f6eefb;
+}
+/* metà di sopra della cifra nuova, metà di sotto della vecchia, la palette che cade sopra */
+.flip-top { clip-path: inset(0 0 50% 0); }
+.flip-bottom { clip-path: inset(50% 0 0 0); background: #241d2a; }
+.flip-leaf { clip-path: inset(0 0 50% 0); transform-origin: 50% 50%; backface-visibility: hidden; visibility: hidden; }
+.flip-card::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: rgba(0, 0, 0, 0.55); }
+.flipping .flip-leaf { visibility: visible; animation: flip-fall 0.3s ease-in forwards; }
+@keyframes flip-fall { from { transform: rotateX(0); } to { transform: rotateX(-90deg); } }
+.flip-colon { font-size: 50px; font-weight: 700; opacity: 0.8; margin: 0 2px 8px; }
+.clk-flip .clk-date { margin-top: 8px; }
+
+/* neon */
+#orologio.clk-neon { background: rgba(10, 5, 20, 0.72); border: 1px solid rgba(255, 90, 200, 0.4); }
+.neon-time {
+  font: 400 68px/1 'DejaVu Sans Mono', monospace;
+  color: #ffd6f4;
+  text-shadow: 0 0 4px #fff, 0 0 10px #ff4fc8, 0 0 22px #ff4fc8, 0 0 40px #b026ff;
+}
+.neon-colon { transition: opacity 0.2s; }
+.neon-colon.dim { opacity: 0.25; }
+.neon-date { font-size: 17px; color: #9ff3ff; text-shadow: 0 0 6px #22d3ee; margin-top: 6px; }
+
+/* a parole */
+#orologio.clk-parole { max-width: 330px; text-align: left; padding: 14px 22px; }
+.pw-words { font-size: 32px; line-height: 1.15; font-weight: 500; }
+.clk-parole .clk-date { font-size: 15px; margin-top: 6px; }
+
+/* meteo */
+.mt-icon .wi { width: 92px; height: 92px; display: block; overflow: visible; }
+.mt-temp { font-size: 46px; font-weight: 300; line-height: 1; }
+.mt-desc { font-size: 18px; margin-top: 2px; }
+.mt-more { font-size: 14px; opacity: 0.8; white-space: pre-line; margin-top: 2px; }
+.wi-sun line { stroke: #ffc93c; stroke-width: 3.5; stroke-linecap: round; }
+.wi-sun circle { fill: #ffc93c; }
+.wi-sun { animation: wi-spin 24s linear infinite; }
+@keyframes wi-spin { to { transform: rotate(360deg); } }
+.wi-moon { fill: #f4e9b8; filter: drop-shadow(0 0 4px rgba(255, 240, 180, 0.6)); }
+.wi-star { fill: white; animation: wi-twinkle 2.2s ease-in-out infinite; }
+@keyframes wi-twinkle { 50% { opacity: 0.2; } }
+.wi-cloud path { fill: #f3f1f7; }
+.wi-cloud.back path { fill: #b9b3c6; }
+.wi-pioggia .wi-cloud path, .wi-temporale .wi-cloud path { fill: #cfcad9; }
+.wi-temporale .wi-cloud path { fill: #a49db3; }
+.drift { animation: wi-drift 6s ease-in-out infinite; }
+.drift-slow { animation: wi-drift 9s ease-in-out infinite reverse; }
+@keyframes wi-drift { 50% { translate: 4px 0; } }
+.wi-drop { stroke: #6ec3ff; stroke-width: 3.5; stroke-linecap: round; animation: wi-fall 0.9s linear infinite; }
+@keyframes wi-fall { from { translate: 0 -4px; opacity: 0; } 30% { opacity: 1; } to { translate: -3px 14px; opacity: 0; } }
+.wi-flake { fill: white; font-size: 14px; text-anchor: middle; animation: wi-snow 1.6s linear infinite; }
+@keyframes wi-snow { from { translate: 0 -6px; opacity: 0; } 25% { opacity: 1; } to { translate: 2px 16px; opacity: 0; } }
+.wi-bolt { fill: #ffd84a; stroke: #7a5a00; stroke-width: 0.8; animation: wi-flash 2.4s infinite; }
+@keyframes wi-flash { 0%, 60%, 100% { opacity: 0.6; } 62%, 70% { opacity: 1; } 66% { opacity: 0.4; } }
+.wi-fog { stroke: #e7e3ee; stroke-width: 3.5; stroke-linecap: round; animation: wi-drift 4s ease-in-out infinite; }
+
+/* ------------------------------------------------------------------ chiosco: avvio (come la schermata di Plymouth) */
+#avvio {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: linear-gradient(#2b1c36, #1a0f21);
+  color: white;
+  transition: background-color 1.2s, opacity 1.2s;
+  pointer-events: none;
+}
+/* misure in vmin/vh come nello script di Plymouth: logo al 42% dell'altezza, barra al 75% */
+.avvio-logo {
+  position: absolute;
+  left: 50%;
+  top: 42vh;
+  width: 22vmin;
+  height: 22vmin;
+  transform: translate(-50%, -50%);
+  transition: opacity 1s;
+}
+.avvio-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(42vh + 11vmin + 14px);
+  text-align: center;
+  font: 300 34px system-ui, sans-serif;
+  letter-spacing: 2px;
+  transition: opacity 1s;
+}
+.avvio-bar {
+  position: absolute;
+  left: 35vw;
+  width: 30vw;
+  top: 75vh;
+  height: max(6px, 0.8vh);
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  transition: top 1.2s ease-in-out, opacity 0.8s;
+}
+.avvio-fill { height: 100%; width: 50%; background: #e2588f; border-radius: 99px; transition: width 0.8s ease-out; }
+.avvio-text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(75vh + 18px);
+  text-align: center;
+  font-size: 17px;
+  opacity: 0.75;
+  transition: top 1.2s ease-in-out, opacity 0.8s;
+}
+/* Modello pronto: lo sfondo sparisce e si vede lei che dorme; la barra scende in basso. */
+#avvio.trasparente { background: transparent; }
+#avvio.trasparente .avvio-logo, #avvio.trasparente .avvio-name { opacity: 0; }
+#avvio.trasparente .avvio-bar { top: calc(100vh - 90px); background: rgba(30, 20, 40, 0.35); }
+#avvio.trasparente .avvio-text { top: calc(100vh - 72px); color: #2b2233; text-shadow: 0 0 6px white; opacity: 0.9; }
+#avvio.finita { opacity: 0; }
+#avvio.errore .avvio-fill { background: #d9344f; }
+
+/* Zzz sopra la testa mentre dorme (posizione da app.js). */
+#zzz { position: fixed; z-index: 3; pointer-events: none; font: 700 26px system-ui, sans-serif; color: #6a5a8a;
+  text-shadow: 0 0 6px white; transition: opacity 1s; }
+#zzz.hidden { opacity: 0; }
+#zzz span { position: absolute; animation: zzz 3.6s ease-out infinite; opacity: 0; }
+#zzz span:nth-child(2) { animation-delay: 1.2s; font-size: 0.8em; }
+#zzz span:nth-child(3) { animation-delay: 2.4s; font-size: 0.65em; }
+@keyframes zzz { 0% { transform: translate(0, 0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(34px, -60px); opacity: 0; } }
+body.avvio-in-corso #status, body.avvio-in-corso #mic-btn { visibility: hidden; }

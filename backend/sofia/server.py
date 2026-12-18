@@ -17,6 +17,7 @@ class Bridge:
         self.on_message: Callable[[dict], None] = lambda msg: None
         self._last_state: dict | None = None
         self._last_music: dict | None = None
+        self._last_loading: dict | None = None
 
     def send(self, msg: dict):
         """Thread-safe: può essere chiamato da qualsiasi thread."""
@@ -24,6 +25,8 @@ class Bridge:
             self._last_state = msg
         elif msg.get("type") == "music":
             self._last_music = msg
+        elif msg.get("type") == "loading":
+            self._last_loading = msg
         if self.loop is None:
             return
         data = json.dumps(msg)
@@ -38,6 +41,8 @@ class Bridge:
     async def _handler(self, ws: ServerConnection):
         self.clients.add(ws)
         print("[server] avatar collegato")
+        if self._last_loading:  # la barra di caricamento del chiosco riparte da dove è il backend
+            await ws.send(json.dumps(self._last_loading))
         if self._last_state:
             await ws.send(json.dumps(self._last_state))
         if self._last_music:

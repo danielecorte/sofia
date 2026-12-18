@@ -5,9 +5,14 @@
 //  - brano in corso: titolo e comandi (pausa, avanti, stop) in basso;
 //  - pulsante del microfono, in basso a sinistra: un tocco e non ascolta più (nemmeno il suo nome), un altro e
 //    riprende. La scelta resta anche se sofIA si riavvia;
+//  - avvio: la stessa schermata della barra di Plymouth (installa_chiosco.sh), che continua mentre sofIA carica;
+//    poi si dissolve e lei, che dormiva seduta sul tappeto, si sveglia (app.js);
+//  - orologio (più stili, un tocco cambia stile) e meteo attuale in alto: vedi widgets.js;
 //  - sfondi: una stanza, un bosco, il Natale (con la neve), il mare, o la tinta unita. «Automatico» mette quello
 //    di Natale dal 1° dicembre all'Epifania e la stanza nel resto dell'anno. Si sceglie a voce o dal menu.
 // Con un pannello aperto lei si sposta nella colonna a destra e continua a parlare; toccandola si torna a lei.
+
+import { initWidgets } from './widgets.js';
 
 const DAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre',
@@ -77,8 +82,57 @@ function snowfall() {
   };
 }
 
+// Schermata di avvio: logo, nome e barra negli stessi punti di quella di Plymouth, così il passaggio non si vede.
+// La barra di Plymouth arriva a metà (il sistema); qui va dalla metà alla fine: il modello 3D e il backend.
+function bootScreen() {
+  const box = el('div');
+  box.id = 'avvio';
+  const logo = el('img', 'avvio-logo');
+  logo.src = '../assets/icon-512.png';
+  logo.alt = '';
+  const bar = el('div', 'avvio-bar');
+  const fill = el('div', 'avvio-fill');
+  bar.append(fill);
+  const caption = el('div', 'avvio-text', '');
+  box.append(logo, el('div', 'avvio-name', 'sofIA'), bar, caption);
+  document.body.append(box);
+  document.body.classList.add('avvio-in-corso');  // niente stato e microfono sotto la barra
+  const parts = { model: 0, backend: 0 };
+  let done = false;
+  const show = () => {
+    const p = 0.5 + 0.5 * (0.2 * parts.model + 0.8 * parts.backend);
+    fill.style.width = `${(p * 100).toFixed(1)}%`;
+    if (parts.model >= 1 && parts.backend >= 1 && !done) {
+      done = true;
+      setTimeout(() => box.classList.add('finita'), 700);   // la barra arriva in fondo, poi sparisce
+      setTimeout(() => { box.remove(); document.body.classList.remove('avvio-in-corso'); }, 2500);
+    }
+  };
+  show();
+  // Se dopo due minuti non è ancora pronta, torna a vedersi lo stato (es. «backend non collegato»).
+  setTimeout(() => document.body.classList.remove('avvio-in-corso'), 120 * 1000);
+  return {
+    model(p) {
+      parts.model = p;
+      if (p >= 1) box.classList.add('trasparente');  // si vede lei che dorme; la barra scende in basso
+      show();
+    },
+    backend(p, text) {
+      parts.backend = Math.max(parts.backend, Number(p) || 0);
+      if (text) caption.textContent = text;
+      show();
+    },
+    error(text) {
+      caption.textContent = text;
+      box.classList.add('errore');
+      document.body.classList.remove('avvio-in-corso');
+    },
+  };
+}
+
 export function initKiosk({ send, fit }) {
   document.body.classList.add('kiosk');
+  const boot = bootScreen();
 
   // ------------------------------------------------------------ sfondo
   const snow = snowfall();
@@ -93,6 +147,8 @@ export function initKiosk({ send, fit }) {
   }
   setBackground(localStorage.getItem('sofia-sfondo') || 'automatico', false);
   setInterval(() => { if (background === 'automatico') setBackground('automatico', false); }, 3600 * 1000);
+
+  const widgets = initWidgets();
 
   // ------------------------------------------------------------ pannello
   const panel = el('section', 'hidden');
@@ -252,7 +308,10 @@ export function initKiosk({ send, fit }) {
   }
 
   return {
+    boot,
     setBackground,
+    setClockStyle: widgets.setClockStyle,
+    setWeatherPlace: widgets.setWeatherPlace,
     micState,
     micOff: () => !micOn,
     flashMic,

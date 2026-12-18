@@ -395,6 +395,9 @@ class ToolBox:
         if t.get("calendar", True):
             self._add_calendar_tools()
 
+        if t.get("weather", True):
+            self._add_weather_tools()
+
         if t.get("workspace", True):
             self._add_workspace_tools()
 
@@ -402,6 +405,26 @@ class ToolBox:
         llm = self.cfg.get("llm", {})
         if llm.get("web_search", True) and llm.get("provider", "claude") != "claude":
             self._add_web_tools()
+
+    def _add_weather_tools(self):
+        from . import meteo
+
+        m = self.cfg.get("meteo", {})
+        place = str(m.get("luogo") or "casa")
+
+        def get_weather(days: int = 3) -> str:
+            try:
+                return meteo.forecast(place, float(m["lat"]), float(m["lon"]), days)
+            except Exception as e:  # noqa: BLE001
+                return f"Non riesco a leggere il meteo adesso ({e})."
+
+        self._add(Tool(
+            "get_weather",
+            f"Meteo di casa ({place}): com'è adesso e le previsioni dei prossimi giorni. Usalo per «che tempo fa», "
+            "«piove domani?», «quanti gradi ci sono fuori?». Per altre località cerca sul web.",
+            _obj({"days": {"type": "integer", "description": "Giorni di previsione, 1-7 (default 3)"}}, []),
+            get_weather,
+        ))
 
     def _add_web_tools(self):
         from .websearch import WebSearch
@@ -842,6 +865,23 @@ class ToolBox:
             "automatico = Natale dal 1° dicembre all'Epifania, la stanza nel resto dell'anno; tinta = colore unito.",
             _obj({"name": {"type": "string", "enum": sfondi}}, ["name"]),
             set_background,
+        ))
+        orologi = ["digitale", "analogico", "flip", "neon", "parole", "nascosto"]
+
+        def set_clock_style(style: str) -> str:
+            style = style.strip().lower()
+            if style not in orologi:
+                return "Stili dell'orologio: " + ", ".join(orologi) + "."
+            self.ui({"type": "clock", "style": style})
+            return "Orologio nascosto." if style == "nascosto" else f"Orologio {style}."
+
+        self._add(Tool(
+            "set_clock_style",
+            "Cambia lo stile dell'orologio in alto a sinistra sullo schermo («metti l'orologio analogico», «togli "
+            "l'orologio»). flip = cifre a palette; parole = l'ora scritta («sono le dieci e un quarto»); nascosto = "
+            "niente orologio. Si cambia anche toccandolo.",
+            _obj({"style": {"type": "string", "enum": orologi}}, ["style"]),
+            set_clock_style,
         ))
         home = str(self.cfg.get("kiosk", {}).get("dashboard") or "")
         if not home and self.cfg["tools"].get("home_assistant"):

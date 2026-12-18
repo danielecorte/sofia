@@ -47,6 +47,7 @@ def main():
     ear = MusicEar()  # musica sentita dal microfono (stereo, TV): l'avatar balla a ritmo
 
     def start_assistant():
+        bridge.send({"type": "loading", "progress": 0.03, "text": "Mi preparo…"})
         from .assistant import Assistant
 
         try:
@@ -57,6 +58,7 @@ def main():
             return
         bridge.on_message = assistant.handle_message
         assistant.mic.taps.append(ear.feed)
+        assistant.ear = ear  # con la musica le voci sentite non contano per la noia
         assistant.run()
 
     threading.Thread(target=start_assistant, daemon=True, name="assistente").start()

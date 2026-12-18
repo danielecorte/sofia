@@ -156,8 +156,17 @@ class Assistant:
             self.family = Family(cfg, self.inbox.put)
         self._mood_sent = 0.0
         self.heard_audio = None
+        # Noia: in casa si parla ma nessuno la chiama da un po' -> si siede per terra e dondola.
+        self.ear = None  # MusicEar (da __main__): con la musica le voci sentite sono testi di canzoni
+        self.last_contact = time.monotonic()
+        self.bored_since: float | None = None
+        self._bored_checked = 0.0
+        self._bored_note = ""  # per il primo turno dopo: «eri lì seduta annoiata da N minuti»
 
         print("[assistente] caricamento modelli...")
+        # Avanzamento per la barra di caricamento del chiosco (lei intanto dorme).
+        step = lambda p, text: send({"type": "loading", "progress": p, "text": text})  # noqa: E731
+        step(0.1, "Apro le orecchie…")
         self.mic = Microphone(cfg["audio"]["input_device"])
         self.recorder = UtteranceRecorder(
             self.mic,
@@ -165,10 +174,14 @@ class Assistant:
             cfg["audio"]["silence_ms"],
             cfg["audio"]["max_utterance_s"],
         )
+        step(0.2, "Imparo ad ascoltare…")
         self.stt = Transcriber(cfg)
+        step(0.55, "Ricordo il mio nome…")
         self.same_model = cfg["wake_word"]["whisper_model"] == cfg["stt"]["model"]
         self.wake = create_wake_word(cfg, self.stt.model if self.same_model else None)
+        step(0.65, "Scaldo la voce…")
         self.tts = Speaker(cfg)
+        step(0.85, "Preparo i miei attrezzi…")
         self.toolbox = ToolBox(cfg, announce=lambda text: self.inbox.put({"type": "announce", "text": text}))
         self.toolbox.render_pdf = self.render_pdf
         self.toolbox.ui = self.send  # pannelli del chiosco e brano in corso
@@ -176,6 +189,7 @@ class Assistant:
             self.toolbox.who = self.family.person_name
         if self.family:
             self._add_family_tools()
+        step(0.95, "Mi sto svegliando…")
         self.brain = create_brain(cfg, self.toolbox)
         self.brain.extra_context = self._extra_context
         print(f"[assistente] pronta! Strumenti: {', '.join(self.toolbox.tools) or 'nessuno'}")
@@ -217,6 +231,9 @@ class Assistant:
                 self.send({"type": "state", "state": self.state})
                 self.send({"type": "mic", "enabled": self.mic.enabled})
                 self.send({"type": "info", "name": self.cfg["assistant"]["name"]})
+                self.send({"type": "bored", "on": self.bored_since is not None})
+                m = self.cfg.get("meteo", {})
+                self.send({"type": "meteo_luogo", "luogo": m.get("luogo"), "lat": m.get("lat"), "lon": m.get("lon")})
                 self._send_workspace()
                 self._send_mood()
                 if self.toolbox.player:
@@ -237,6 +254,9 @@ class Assistant:
 
     def set_state(self, state: str):
         self.state = state
+        if state != "idle":
+            self.last_contact = time.monotonic()
+            self._set_bored(False)
         self.send({"type": "state", "state": state})
         if self.toolbox.player:  # la musica si abbassa mentre ascolta, pensa e parla
             self.toolbox.player.duck(state != "idle")
@@ -417,6 +437,9 @@ class Assistant:
         if self.mood:
             parts.append(self.mood.describe(self.family.person_key() if self.family else "",
                                             self.family.person_name() if self.family else ""))
+        if self._bored_note:
+            parts.append(self._bored_note)
+            self._bored_note = ""
         return " ".join(p for p in parts if p)
 
     def _send_mood(self):
@@ -480,6 +503,38 @@ class Assistant:
                 "Salutalo di tua iniziativa con una frase breve e naturale, come ti senti adesso; "
                 "non chiedere se ha bisogno di aiuto.)")
 
+    def _set_bored(self, on: bool):
+        if on == (self.bored_since is not None):
+            return
+        if on:
+            self.bored_since = time.monotonic()
+            print("[noia] sente parlare ma nessuno la chiama: si siede per terra")
+        else:
+            minutes = (time.monotonic() - self.bored_since) / 60
+            self.bored_since = None
+            if self.state != "idle" and minutes >= 1:
+                self._bored_note = (f"Finché non ti hanno chiamata eri seduta per terra annoiata da circa "
+                                    f"{round(minutes)} minuti: sentivi parlare in casa ma nessuno ti considerava. "
+                                    "Se ti va, fallo notare con una battuta, senza lamentarti troppo.")
+        self.send({"type": "bored", "on": on})
+
+    def _check_bored(self):
+        """Si annoia se in casa si parla (frasi senza il suo nome) ma nessuno le parla da bored_after_minutes."""
+        now = time.monotonic()
+        if now - self._bored_checked < 1:  # una volta al secondo: chiedere a mpv se suona costa
+            return
+        self._bored_checked = now
+        after = float(self.personality.get("bored_after_minutes", 20) or 0) * 60
+        heard = getattr(self.wake, "heard_at", float("-inf"))
+        music = bool(self.ear and self.ear.playing) or bool(self.toolbox.player and self.toolbox.player.playing)
+        if self.bored_since is None:
+            on = (after > 0 and self.state == "idle" and self.mic.enabled and not music
+                  and now - self.last_contact > after and now - heard < 120)
+        else:
+            # Resta seduta finché qualcuno le parla, o finché la casa tace da 10 minuti (se ne sono andati).
+            on = self.mic.enabled and now - heard < 600
+        self._set_bored(on)
+
     def _check_mic(self):
         """Avvisa una volta se la scheda audio smette di mandare blocchi (non: se c'è silenzio)."""
         silent = self.mic.silent_for() > 8
@@ -497,6 +552,7 @@ class Assistant:
 
     def run(self):
         self.mic.start()
+        self.send({"type": "loading", "progress": 1, "text": ""})
         self._mic_warned = False
         self._loud_warned = -1e9
         self.set_state("idle")
@@ -504,6 +560,7 @@ class Assistant:
             try:
                 self._drain_inbox()
                 self._check_mic()
+                self._check_bored()
                 if self.mood and time.monotonic() - self._mood_sent > 60:
                     self._send_mood()  # l'energia cambia con l'ora del giorno
                 if self.announcements:

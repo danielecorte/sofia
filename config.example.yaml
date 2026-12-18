@@ -18,6 +18,8 @@ personality:
   proactive: true              # saluta per prima chi torna dopo un po' di assenza
   greet_after_hours: 3
   quiet_hours: [23, 7]         # dalle 23 alle 7 non prende l'iniziativa
+  bored_after_minutes: 20      # sente parlare in casa ma nessuno la chiama da N minuti: si siede per terra
+                               # annoiata e dondola (0 = mai). Si alza appena qualcuno le parla.
 
 family:
   enabled: true                # riconosce le persone di casa; a chi non conosce chiede il nome
@@ -88,6 +90,7 @@ tools:
   calendar: true               # calendari (procedura guidata → Calendari) e letture programmate degli impegni
   email: false                 # attiva dopo aver compilato la sezione email
   home_assistant: false        # comanda la casa: compila la sezione home_assistant (o usa la procedura guidata)
+  weather: true                # meteo di casa (Open-Meteo, senza chiave): il luogo è nella sezione meteo
   workspace: true              # lavora nella cartella che trascini sulla finestra (file, codice, documenti, presentazioni)
   run_command: false           # esegue comandi di shell arbitrari (sempre con conferma). Attiva solo se sai cosa fai.
   apps:                        # nome pronunciato -> comando
@@ -97,6 +100,11 @@ tools:
     # Su Windows ad esempio:
     # browser: "start msedge"
     # blocco note: "notepad"
+
+meteo:                         # per «che tempo fa?» e per il meteo sullo schermo del chiosco
+  luogo: "Santa Giustina (BL)"
+  lat: 46.0811
+  lon: 12.0386
 
 email:
   imap_host: "imap.gmail.com"

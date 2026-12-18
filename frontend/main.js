@@ -153,7 +153,7 @@ function createKioskWindow() {
     fullscreen: true,
     kiosk: true,
     frame: false,
-    backgroundColor: '#e9dcf3',
+    backgroundColor: '#2b1c36', // come la schermata di avvio (Plymouth): niente lampi chiari all'accensione
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -330,8 +330,13 @@ function trayIcon() {
   return img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 22, height: 22 });
 }
 
-// Chiosco: niente nascondi, dimensioni, aggiornamenti o esci; in più la scelta dello sfondo.
+// Chiosco: niente nascondi, dimensioni, aggiornamenti o esci; in più la scelta dello sfondo e dell'orologio.
 let kioskBackground = 'automatico';
+let kioskClock = 'digitale';
+const CLOCKS = [
+  ['digitale', 'Digitale'], ['analogico', 'Analogico'], ['flip', 'A palette'], ['neon', 'Neon'],
+  ['parole', 'A parole'], ['nascosto', 'Nascosto'],
+];
 const BACKGROUNDS = [
   ['automatico', 'Automatico (Natale a dicembre)'], ['stanza', 'Stanza'], ['bosco', 'Bosco'], ['natale', 'Natale'],
   ['mare', 'Mare'], ['circuito', 'Circuito elettronico'], ['tinta', 'Tinta unita'],
@@ -350,6 +355,15 @@ function buildKioskMenu() {
         type: 'radio',
         checked: kioskBackground === name,
         click: () => win.webContents.send('tray', `sfondo:${name}`),
+      })),
+    },
+    {
+      label: 'Orologio',
+      submenu: CLOCKS.map(([name, label]) => ({
+        label,
+        type: 'radio',
+        checked: kioskClock === name,
+        click: () => win.webContents.send('tray', `orologio:${name}`),
       })),
     },
     {
@@ -873,6 +887,7 @@ ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect)
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
 ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
 ipcMain.on('background-changed', (e, name) => { if (fromAvatar(e)) kioskBackground = String(name); });
+ipcMain.on('clock-changed', (e, name) => { if (fromAvatar(e)) kioskClock = String(name); });
 ipcMain.on('mic-state', (e, on) => { if (fromAvatar(e)) micOn = !!on; });
 
 ipcMain.on('focus-input', (e) => {

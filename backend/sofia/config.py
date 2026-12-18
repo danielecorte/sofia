@@ -28,6 +28,7 @@ DEFAULTS: dict[str, Any] = {
         "proactive": True,         # saluta per prima chi torna dopo un po'
         "greet_after_hours": 3,    # dopo quante ore di assenza saluta
         "quiet_hours": [23, 7],    # di notte non prende l'iniziativa
+        "bored_after_minutes": 20,  # sente parlare in casa ma nessuno la chiama: si siede per terra annoiata (0 = mai)
     },
     "family": {
         "enabled": True,           # riconosce le persone di casa (dati solo su questo PC)
@@ -97,7 +98,13 @@ DEFAULTS: dict[str, Any] = {
         "run_command": False,
         "workspace": True,
         "home_assistant": False,
+        "weather": True,           # meteo di casa (Open-Meteo, senza chiave): luogo in «meteo»
         "apps": {},
+    },
+    "meteo": {
+        "luogo": "Santa Giustina (BL)",
+        "lat": 46.0811,
+        "lon": 12.0386,
     },
     "email": {
         "imap_host": "imap.gmail.com",

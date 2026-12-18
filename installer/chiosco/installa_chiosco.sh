@@ -20,6 +20,8 @@
 #   - cancellazione dell'eco di PipeWire: dal microfono si toglie quello che esce dalle casse (musica e voce di
 #     sofIA), così lei sente il suo nome anche con la musica alta, con un microfono USB qualsiasi;
 #   - il PC non va mai in sospensione;
+#   - avvio pulito: niente scritte di Debian, solo il logo di sofIA e una barra di caricamento (Plymouth) che
+#     continua nell'app, dove lei dorme e si sveglia quando è pronta (per il menu di GRUB: tieni premuto Shift);
 #   - un timer di systemd aggiorna tutto alle 4:30 e, se sofIA è cambiata, la riavvia.
 # Al primo avvio compare la procedura guidata di sofIA: serve una tastiera per la chiave.
 set -eu
@@ -148,6 +150,104 @@ installa_sofia() {
   return 0
 }
 
+# Avvio senza scritte: GRUB nascosto, kernel e systemd zitti, e la schermata di Plymouth con il logo e la barra.
+# Logo, nome e barra stanno negli stessi punti della schermata di avvio dell'app (frontend/renderer/kiosk.js):
+# Plymouth riempie la prima metà della barra, l'app la seconda (il modello 3D e il backend che carica).
+# Quando parte il login, Plymouth lascia l'ultima immagine sullo schermo (--retain-splash) finché non compare sofIA.
+avvio_silenzioso() {
+  log "Avvio senza scritte, con la barra di caricamento"
+  apt-get install -y --no-install-recommends plymouth plymouth-label
+  tema=/usr/share/plymouth/themes/sofia
+  mkdir -p "$tema"
+  # Il logo è l'icona di sofIA (512 px) del pacchetto; due pixel colorati, allargati dallo script, fanno la barra.
+  if [ -f /opt/sofIA-chiosco/resources/icon.png ]; then
+    cp /opt/sofIA-chiosco/resources/icon.png "$tema/logo.png"
+  fi
+  python3 - "$tema" <<'FINE'
+import struct, sys, zlib
+def png(path, rgba):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = zlib.compress(b"\x00" + bytes(rgba))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+png(sys.argv[1] + "/bianco.png", (255, 255, 255, 255))
+png(sys.argv[1] + "/rosa.png", (0xE2, 0x58, 0x8F, 255))
+FINE
+  cat > "$tema/sofia.plymouth" <<FINE
+[Plymouth Theme]
+Name=sofIA
+Description=Avvio del chiosco di sofIA: logo e barra di caricamento
+ModuleName=script
+
+[script]
+ImageDir=$tema
+ScriptFile=$tema/sofia.script
+FINE
+  # Nello script del tema niente commenti (non tutte le versioni di Plymouth li accettano allo stesso modo).
+  # Colori: #2b1c36 in alto, #1a0f21 in basso. Plymouth stima l'avanzamento dalle accensioni precedenti: la sua
+  # metà della barra va da 0 a metà, il resto lo riempie l'app.
+  cat > "$tema/sofia.script" <<'FINE'
+Window.SetBackgroundTopColor(0.169, 0.110, 0.212);
+Window.SetBackgroundBottomColor(0.102, 0.059, 0.129);
+w = Window.GetWidth();
+h = Window.GetHeight();
+lato = Math.Min(w, h) * 0.22;
+logo = Image("logo.png");
+if (logo) {
+  logo = logo.Scale(lato, lato);
+  global.logo_s = Sprite(logo);
+  global.logo_s.SetPosition(w / 2 - lato / 2, h * 0.42 - lato / 2, 1);
+}
+nome = Image.Text("sofIA", 1, 1, 1, 1, "Sans Light 26");
+global.nome_s = Sprite(nome);
+global.nome_s.SetPosition(w / 2 - nome.GetWidth() / 2, h * 0.42 + lato / 2 + 14, 1);
+
+global.bar_w = Math.Int(w * 0.30);
+global.bar_h = Math.Max(6, Math.Int(h * 0.008));
+global.bar_x = Math.Int(w * 0.35);
+global.bar_y = Math.Int(h * 0.75);
+global.traccia = Sprite(Image("bianco.png").Scale(global.bar_w, global.bar_h));
+global.traccia.SetPosition(global.bar_x, global.bar_y, 2);
+global.traccia.SetOpacity(0.18);
+global.rosa = Image("rosa.png");
+global.pieno = Sprite();
+global.pieno.SetPosition(global.bar_x, global.bar_y, 3);
+
+fun avanza(durata, progresso) {
+  larga = Math.Int(global.bar_w * 0.5 * Math.Min(1, progresso));
+  if (larga >= 1) global.pieno.SetImage(global.rosa.Scale(larga, global.bar_h));
+}
+Plymouth.SetBootProgressFunction(avanza);
+FINE
+  plymouth-set-default-theme sofia
+
+  # GRUB: niente menu né attesa (Shift tenuto premuto lo fa comparire), niente «Loading Linux…».
+  imposta_grub GRUB_TIMEOUT 0
+  imposta_grub GRUB_TIMEOUT_STYLE hidden
+  imposta_grub GRUB_CMDLINE_LINUX_DEFAULT '"quiet splash loglevel=3 systemd.show_status=false rd.systemd.show_status=false udev.log_level=3 rd.udev.log_level=3 vt.global_cursor_default=0"'
+  sed -i 's/^quiet_boot="0"/quiet_boot="1"/' /etc/grub.d/10_linux
+  update-grub
+
+  mkdir -p /etc/systemd/system/plymouth-quit.service.d
+  cat > /etc/systemd/system/plymouth-quit.service.d/chiosco-sofia.conf <<FINE
+[Service]
+ExecStart=
+ExecStart=-/usr/bin/plymouth quit --retain-splash
+FINE
+  update-initramfs -u
+}
+
+# imposta_grub CHIAVE VALORE: in /etc/default/grub, sostituendo la riga se c'è già.
+imposta_grub() {
+  if grep -q "^$1=" /etc/default/grub; then
+    sed -i "s|^$1=.*|$1=$2|" /etc/default/grub
+  else
+    echo "$1=$2" >> /etc/default/grub
+  fi
+}
+
 riavvia_chiosco() {
   # L'accesso automatico sulla console 1 riparte, e con lui sofIA.
   if systemctl is-active -q getty@tty1.service; then
@@ -271,8 +371,12 @@ mkdir -p /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/chiosco-sofia.conf <<EOF
 [Service]
 ExecStart=
-ExecStart=-/sbin/agetty --autologin $UTENTE --noclear %I \$TERM
+ExecStart=-/sbin/agetty --autologin $UTENTE --noclear --noissue --nohostname %I \$TERM
 EOF
+# Niente messaggio del giorno né «ultimo accesso» sulla console.
+touch "$CASA/.hushlogin" && chown "$UTENTE:" "$CASA/.hushlogin"
+
+avvio_silenzioso
 
 log "Niente sospensione"
 systemctl mask -q sleep.target suspend.target hibernate.target hybrid-sleep.target

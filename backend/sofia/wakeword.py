@@ -16,6 +16,7 @@ import collections
 import difflib
 import os
 import re
+import time
 import unicodedata
 from dataclasses import dataclass
 from typing import Optional
@@ -128,6 +129,7 @@ class WhisperWakeWord:
         self.hotwords = " ".join(self.words)
         self.debug = "1" in (os.environ.get("SOFIA_DEBUG"), os.environ.get("WAIFU_DEBUG"))  # WAIFU_: nome storico
         self.segmenter = Segmenter(cfg["audio"]["vad_threshold"])
+        self.heard_at = float("-inf")  # l'ultima volta che ha sentito parlare qualcuno (non con lei)
         if shared_model is not None:
             self.model = shared_model  # stesso modello della trascrizione: meno RAM
         else:
@@ -157,6 +159,8 @@ class WhisperWakeWord:
         if contains_wake_word(text, self.words, self.threshold):
             print(f"[wake] «{text.strip()}»")
             return WakeEvent(audio=audio, text=text)
+        if len(_normalize(text).split()) >= 3:  # una frase vera, non un colpo di tosse o un «mh»
+            self.heard_at = time.monotonic()
         return None
 
     def reset(self):
