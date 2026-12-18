@@ -580,6 +580,18 @@ context.modules = [
   }
 ]
 FINE
+# Un microfono USB, se c'è, vince su quello interno: il filtro dell'eco prende la sorgente con la priorità più alta
+# (l'interno del NUC ha 2009, uno USB 2000). Staccato il microfono USB, si torna da soli a quello interno.
+mkdir -p "$CASA/.config/wireplumber/wireplumber.conf.d"
+cat > "$CASA/.config/wireplumber/wireplumber.conf.d/60-sofia-microfono-usb.conf" <<FINE
+monitor.alsa.rules = [
+  {
+    matches = [ { node.name = "~alsa_input.usb-.*" } ]
+    actions = { update-props = { priority.session = 2500, priority.driver = 2500 } }
+  }
+]
+FINE
+chown -R "$UTENTE:" "$CASA/.config/wireplumber"
 # mkdir -p da root crea anche .config: deve restare dell'utente, o sofIA non può salvare i suoi dati (userData).
 chown "$UTENTE:" "$CASA/.config"
 chown -R "$UTENTE:" "$CASA/.config/pipewire"

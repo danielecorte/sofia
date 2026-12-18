@@ -19,7 +19,7 @@ from .mood import Mood
 from .stt import Transcriber
 from .tools import Tool, ToolBox, _obj
 from .tts import Speaker
-from .wakeword import _normalize, create_wake_word
+from .wakeword import Segmenter, WhisperWakeWord, _normalize, create_wake_word, is_stop_command
 
 EMOTIONS = {
     "felice": "happy",
@@ -60,6 +60,52 @@ def _clean_for_speech(text: str) -> str:
     text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"https?://\S+", "il link", text)
     return " ".join(text.split())
+
+
+class BargeIn:
+    """«Sofia, stop» mentre pensa o parla: un filo ascolta il microfono (ripulito dall'eco: la sua voce non c'è)
+    e, se sente il nome con una parola per fermarla, la interrompe come il tocco sullo schermo.
+    Solo con la wake word di whisper (serve la trascrizione)."""
+
+    def __init__(self, assistant: "Assistant"):
+        self.a = assistant
+        cfg = assistant.cfg
+        self.segmenter = Segmenter(cfg["audio"]["vad_threshold"], silence_ms=400, max_s=4)
+        self.active = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        a = self.a
+        while True:
+            self.active.wait()
+            # Mentre ascolta (conferme a voce) il microfono è del registratore.
+            if a.state not in ("thinking", "speaking") or not a.mic.enabled or a.stop_requested.is_set():
+                self.segmenter.reset()
+                time.sleep(0.05)
+                continue
+            frame = a.mic.read(timeout=0.1)
+            if frame is None:
+                continue
+            audio = self.segmenter.feed(frame)
+            if audio is None:
+                continue
+            try:
+                text = a.wake.transcribe(audio)
+            except Exception as e:  # noqa: BLE001
+                print(f"[stop] errore: {e}")
+                continue
+            if is_stop_command(text, a.wake.words, a.wake.threshold):
+                print(f"[stop] «{text.strip()}»")
+                a.stop_requested.set()
+                a.inbox.put({"type": "stop"})
+                a.send({"type": "stop_audio"})  # la UI smette subito di parlare
+
+    def __enter__(self):
+        self.segmenter.reset()
+        self.active.set()
+
+    def __exit__(self, *exc):
+        self.active.clear()
 
 
 class SpeechPipeline:
@@ -186,6 +232,7 @@ class Assistant:
         step(0.55, "Ricordo il mio nome…")
         self.same_model = cfg["wake_word"]["whisper_model"] == cfg["stt"]["model"]
         self.wake = create_wake_word(cfg, self.stt.model if self.same_model else None)
+        self.barge_in = BargeIn(self) if isinstance(self.wake, WhisperWakeWord) else None
         step(0.65, "Scaldo la voce…")
         self.tts = Speaker(cfg)
         step(0.85, "Preparo i miei attrezzi…")
@@ -282,7 +329,7 @@ class Assistant:
         """Sintetizza una frase e la manda alla UI, che la riproduce (lip-sync)."""
         print(f"[lei] {text}")
         wav, duration = self.tts.synthesize_wav(text)
-        if not wav:
+        if not wav or self.stop_requested.is_set():  # fermata mentre sintetizzava: la frase non si dice più
             return
         audio_id = uuid.uuid4().hex
         with self.pending_lock:
@@ -376,6 +423,12 @@ class Assistant:
         return text or None, audio
 
     def converse(self, text: str, audio=None, spontaneous: bool = False):
+        if self.barge_in is None:
+            return self._converse(text, audio, spontaneous)
+        with self.barge_in:  # mentre pensa e parla la si può fermare a voce: «Sofia, stop»
+            return self._converse(text, audio, spontaneous)
+
+    def _converse(self, text: str, audio=None, spontaneous: bool = False):
         """Un turno: la frase dell'utente (audio = la sua voce, None se scritta) oppure, se spontaneous,
         un evento a cui reagire di sua iniziativa (un saluto a chi torna)."""
         self.stop_requested.clear()

@@ -284,7 +284,7 @@ body.panel-open #now-playing { left: 84%; max-width: 30%; }
 #orologio, #meteo {
   position: fixed;
   top: 18px;
-  z-index: 2; /* sotto il fumetto: quando parla, il fumetto copre */
+  z-index: 2; /* il fumetto si sposta per non coprirli (layoutBubble in app.js) */
   color: white;
   background: rgba(30, 20, 40, 0.5);
   border-radius: 22px;

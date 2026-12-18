@@ -63,7 +63,10 @@ function frameCamera() {
 
 // Il fumetto non deve scendere sulla faccia: la sua altezza massima arriva fino alla cima
 // della testa (il testo in più scorre, mostrando sempre le ultime righe).
-function fitBubble(headTopY) {
+let bubbleHeadY = null;
+function fitBubble(headTopY = bubbleHeadY) {
+  if (headTopY == null) return;
+  bubbleHeadY = headTopY;
   const p = new THREE.Vector3(0, headTopY, 0).project(camera);
   const headPx = ((1 - p.y) / 2) * window.innerHeight;
   const bubble = $('bubble');
@@ -724,7 +727,46 @@ function stopAudio() {
 let hideTimer = null;
 let newTurn = true;
 
+// Chiosco: il fumetto non copre orologio e meteo. Si stringe nello spazio tra i due, restando centrato su di lei
+// (la punta è a metà); se lo spazio è troppo poco (o con un pannello aperto, dove l'orologio piccolo sta nella
+// colonna di lei) scende sotto di loro.
+const bubbleObserved = new WeakSet();
+const bubbleResize = new ResizeObserver(() => layoutBubble());
+function layoutBubble() {
+  if (!cfg.kiosk) return;
+  const bubble = $('bubble');
+  bubble.style.left = bubble.style.right = bubble.style.top = '';
+  const W = window.innerWidth;
+  const cs = getComputedStyle(bubble);
+  const baseL = parseFloat(cs.left), baseR = parseFloat(cs.right), baseTop = parseFloat(cs.top);
+  const gap = 16;
+  const boxes = [];
+  for (const id of ['orologio', 'meteo']) {
+    const el = $(id);
+    if (!el) continue;
+    if (!bubbleObserved.has(el)) { bubbleObserved.add(el); bubbleResize.observe(el); }
+    const r = el.getBoundingClientRect();
+    // solo quelli visibili che stanno nella fascia orizzontale del fumetto
+    if (r.width && r.height && r.right > baseL && r.left < W - baseR) boxes.push(r);
+  }
+  if (!boxes.length) { fitBubble(); return; }
+  const panel = document.body.classList.contains('panel-open');
+  let inset = Math.max(baseL, baseR);
+  for (const r of boxes) inset = Math.max(inset, r.left < W / 2 ? r.right + gap : W - r.left + gap);
+  if (!panel && W - 2 * inset >= Math.max(360, W * 0.4)) {
+    bubble.style.left = bubble.style.right = `${inset}px`;
+  } else {
+    bubble.style.top = `${Math.max(baseTop, ...boxes.map((r) => r.bottom + 10))}px`;
+  }
+  fitBubble();
+}
+if (cfg.kiosk) {
+  window.addEventListener('resize', layoutBubble);
+  new MutationObserver(layoutBubble).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+}
+
 function showBubble(userText, html, sticky = false) {
+  layoutBubble();
   $('user-line').textContent = userText || '';
   $('bubble-text').innerHTML = html;
   $('bubble').classList.remove('hidden');
@@ -733,7 +775,7 @@ function showBubble(userText, html, sticky = false) {
 }
 
 function appendBubbleText(text) {
-  if (newTurn) { $('bubble-text').textContent = ''; newTurn = false; }
+  if (newTurn) { $('bubble-text').textContent = ''; newTurn = false; layoutBubble(); }
   const el = $('bubble-text');
   el.textContent = (el.textContent + ' ' + text).trim();
   el.parentElement.scrollTop = el.parentElement.scrollHeight;
@@ -859,6 +901,9 @@ function handleMessage(msg) {
     case 'workspace':
       $('folder').textContent = msg.name ? `${msg.is_file ? '📄' : '📁'} ${msg.name}` : '';
       $('folder').title = msg.path || '';
+      break;
+    case 'stop_audio':  // «Sofia, stop» detto a voce
+      stopAudio();
       break;
     case 'render_pdf':
       window.sofia.htmlToPdf(msg.html)

@@ -27,6 +27,16 @@ from .audio import FRAME_MS, SAMPLE_RATE, SileroVad
 from .config import MODELS_DIR, resolve_path
 
 
+# «Sofia, stop»: mentre parla la si interrompe col nome e una di queste parole.
+STOP_WORDS = {"stop", "stoppa", "basta", "zitta", "zitto", "ferma", "fermati", "silenzio", "smettila", "taci", "alt"}
+
+
+def is_stop_command(text: str, words: list[str], threshold: float) -> bool:
+    """Una frase corta col nome e una parola per fermarla («Sofia, basta!», «stop Sofia»)."""
+    tokens = _normalize(text).split()
+    return 0 < len(tokens) <= 6 and any(t in STOP_WORDS for t in tokens) and contains_wake_word(text, words, threshold)
+
+
 @dataclass
 class WakeEvent:
     audio: Optional[np.ndarray] = None  # la frase intera (può contenere già il comando)
