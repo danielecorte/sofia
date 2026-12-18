@@ -6,12 +6,18 @@ import sys
 # di sistema avviati dal backend (systemctl, pactl, mpv...) la ereditano e caricano le librerie sbagliate:
 # systemctl poweroff fallisce con «OPENSSL_3.4.0 not found». Al backend non serve più (il linker la legge solo
 # all'avvio del processo), quindi si rimette il valore che c'era prima.
-if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
-    _orig = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
-    if _orig:
-        os.environ["LD_LIBRARY_PATH"] = _orig
-    else:
-        os.environ.pop("LD_LIBRARY_PATH", None)
+# Dentro una funzione: i runtime hook di PyInstaller (pyi_rth_portaudio.py) girano negli stessi globali di questo
+# file, e un nome come _orig sovrascriverebbe il loro.
+def _restore_library_path() -> None:
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        if before:
+            os.environ["LD_LIBRARY_PATH"] = before
+        else:
+            os.environ.pop("LD_LIBRARY_PATH", None)
+
+
+_restore_library_path()
 
 from sofia.__main__ import main  # noqa: E402
 
