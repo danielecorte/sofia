@@ -535,6 +535,14 @@ class Spotify:
         partial = [p for p in found if want in _norm(p.get("name", ""))]
         return (exact or partial or [None])[0]
 
+    def current_volume(self) -> int | None:
+        """Volume scelto per la musica (non quello abbassato mentre sofIA parla), None se non si sa."""
+        if self.volume is not None:
+            return self.volume
+        acc = self.current
+        current = ((getattr(acc, "state", None) or {}).get("device") or {}).get("volume_percent") if acc else None
+        return int(current) if current is not None else None
+
     def control(self, action: str, level: int | None = None) -> str:
         if not self.current:
             return "Non sto suonando niente."

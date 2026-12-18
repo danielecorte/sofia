@@ -183,6 +183,23 @@ def _win_key(vk: int, times: int = 1):
         ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
 
 
+VOLUME_STEP = 15  # «alza il volume» senza dire di quanto
+
+
+def system_volume() -> int | None:
+    """Volume dell'uscita audio predefinita, 0-100 (None se non si legge)."""
+    if IS_WIN:
+        return None
+    try:
+        if shutil.which("wpctl"):
+            m = re.search(r"Volume:\s*([\d.]+)", _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]).stdout)
+            return round(float(m.group(1)) * 100) if m else None
+        m = re.search(r"(\d+)%", _run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"]).stdout)
+        return int(m.group(1)) if m else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
 def media(action: str, level: int | None = None) -> str:
     if IS_WIN:
         vk = {"play_pausa": 0xB3, "successivo": 0xB0, "precedente": 0xB1, "muto": 0xAD}
@@ -347,8 +364,20 @@ class ToolBox:
         if t.get("media"):
             def media_action(action: str, level: int | None = None) -> str:
                 level = None if level is None else max(0, min(100, level))
+                music = bool(self.player and self.player.active)
+                if action in ("alza", "abbassa"):
+                    # Passo relativo (15% se non lo dice), dal volume attuale: della musica se suona, se no del PC.
+                    step = level if level else VOLUME_STEP
+                    getter = getattr(self.player, "current_volume", None) if music else None
+                    now = getter() if getter else (None if music else system_volume())
+                    if now is None:
+                        return "Non riesco a leggere il volume attuale: dimmi tu a quanto metterlo (0-100)."
+                    level = max(0, min(100, now + (step if action == "alza" else -step)))
+                    if level == now:
+                        return f"Il volume è già al {'massimo' if level == 100 else 'minimo'} ({level}%)."
+                    action = "volume"
                 # La musica la suona lei: si comanda il suo lettore (il volume, quello della musica).
-                if self.player and self.player.active and action != "muto":
+                if music and action != "muto":
                     return self.player.control(action, level)
                 if action == "stop":
                     return "Non sto suonando niente."
@@ -356,11 +385,15 @@ class ToolBox:
 
             self._add(Tool(
                 "media",
-                "Controlla audio e musica: volume (0-100), muto, play/pausa, brano successivo/precedente, stop "
-                "(ferma la musica).",
+                "Controlla audio e musica: alza/abbassa il volume («alza la musica», «abbassa un po'»: di 15 punti, "
+                "o di level se dice quanto), volume preciso (0-100), muto, play/pausa, brano successivo/precedente, "
+                "stop (ferma la musica). Con la musica accesa il volume è quello della musica. Il risultato dice il "
+                "livello raggiunto: puoi dirlo in breve.",
                 _obj({
-                    "action": {"type": "string", "enum": ["volume", "muto", "play_pausa", "successivo", "precedente", "stop"]},
-                    "level": {"type": "integer", "description": "Volume 0-100 (solo per action=volume)"},
+                    "action": {"type": "string", "enum": ["alza", "abbassa", "volume", "muto", "play_pausa",
+                                                          "successivo", "precedente", "stop"]},
+                    "level": {"type": "integer", "description": "volume: livello 0-100; alza/abbassa: di quanto "
+                              "(facoltativo, 15 se non lo dice; «un pochino» 5-10, «molto» 30)"},
                 }, ["action"]),
                 media_action,
             ))

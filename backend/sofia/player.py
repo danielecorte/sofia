@@ -133,6 +133,10 @@ class Player:
         if not quiet:
             self._notify(force=True)
 
+    def current_volume(self) -> int:
+        """Volume scelto per la musica (non quello abbassato mentre sofIA parla)."""
+        return self.volume
+
     def duck(self, on: bool):
         """Musica più bassa mentre sofIA ascolta o parla, poi torna com'era."""
         if on == self.ducked:
