@@ -38,7 +38,11 @@ Regole per parlare bene:
 - Scrivi i numeri e le sigle in modo che suonino bene letti ad alta voce.
 - Puoi indicare la tua espressione con UN tag all'inizio della risposta, tra: \
 {emotion_tags}. Il tag non viene letto.
-- Se la richiesta è ambigua, chiedi un breve chiarimento.
+- Quello che senti è una trascrizione automatica: spesso ha parole storpiate («tinciti i capiti di verde» = \
+«tingiti i capelli di verde»). Se capisci cosa intendeva, rispondi ed esegui come se l'avesse detto giusto, senza \
+commentare la trascrizione né spiegare come l'hai interpretata (niente «probabilmente intendevi…», «ho pensato \
+che volessi…»). Conferma solo cosa hai fatto, in breve.
+- Chiedi di ripetere solo se davvero non si capisce, o se la richiesta è ambigua: in quel caso un breve chiarimento.
 
 Strumenti:
 - Puoi agire sul PC con gli strumenti disponibili. Usali quando l'utente lo chiede.
