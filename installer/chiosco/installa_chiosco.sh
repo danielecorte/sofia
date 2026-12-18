@@ -119,15 +119,22 @@ installa_spotifyd() {
 ultima_release() {
   curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/$REPO/releases?per_page=30" | python3 -c '
-import json, sys
+import json, re, sys
+# La versione più alta, non la prima dell elenco: GitHub non le ordina per data (chiosco-v0.1.10 finiva dopo 0.1.9).
+best = None
 for rel in json.load(sys.stdin):
     if rel.get("draft") or not rel["tag_name"].startswith("chiosco-v"):
         continue
+    ver = rel["tag_name"][len("chiosco-v"):]
+    key = tuple(int(n) for n in re.findall(r"\d+", ver))
     for a in rel.get("assets", []):
         if a["name"].startswith("sofIA-chiosco-") and a["name"].endswith("-linux-amd64.deb"):
-            print(rel["tag_name"][len("chiosco-v"):], a["browser_download_url"])
-            sys.exit(0)
-sys.exit(1)'
+            if best is None or key > best[0]:
+                best = (key, ver, a["browser_download_url"])
+            break
+if not best:
+    sys.exit(1)
+print(best[1], best[2])'
 }
 
 versione_installata() {

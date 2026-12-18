@@ -219,7 +219,7 @@ function updateGesture(dt) {
     if (gesture.timer <= 0) nextGesture();
   } else if (state === 'thinking') {
     if (gesture.goal !== THINK) { gesture.goal = THINK; gesture.omega = 4.5; gesture.leanGoal = -0.6; }
-  } else if (dance.music && state === 'idle' && vrm) {
+  } else if (dancing()) {
     // updateDance sceglie le pose a tempo.
   } else if (sit.weight > 0.35 && sit.target) {
     if (gesture.goal !== HUG) { gesture.goal = HUG; gesture.omega = 3; gesture.leanGoal = 0; }
@@ -249,18 +249,69 @@ function updateGesture(dt) {
 // Quando c'è musica (l'app nativa manda {type:'music', playing}) e sofIA non sta facendo altro, balla:
 // molleggia sulle ginocchia a tempo, ondeggia con i fianchi e cambia passo ogni 8 battute.
 const DANCE_BPM = 116;   // tempo medio della musica pop, quando non si conosce quello vero del brano
+// Una mossa: le pose delle braccia, una per battuta, ripetute in giro (le lunghezze dividono 8, così una mossa
+// finisce sempre prima del cambio); body = cosa fa il corpo oltre al molleggio:
+//   hop  = saltelli a tempo (altezza in metri)   spin = giravolta completa nelle ultime 2 battute di ogni 4
+//   hips = ondeggiare dei fianchi più ampio (moltiplica quello normale)
 const DANCE_MOVES = [
-  [{ L: pose({ lift: 0.55, open: 0.15, bend: 1.7, twist: 0.35, curl: 0.9 }), R: pose({ lift: 0.15, open: 0.1, bend: 1.2, twist: 0.3, curl: 0.9 }) },
-   { L: pose({ lift: 0.15, open: 0.1, bend: 1.2, twist: 0.3, curl: 0.9 }), R: pose({ lift: 0.55, open: 0.15, bend: 1.7, twist: 0.35, curl: 0.9 }) }],  // pugni alternati
-  [{ L: pose({ lift: 0.3, open: 2.7, bend: 0.5, twist: 0.1, curl: 0.15 }), R: pose({ lift: 0.3, open: 2.3, bend: 0.8, twist: 0.1, curl: 0.15 }) },
-   { L: pose({ lift: 0.3, open: 2.3, bend: 0.8, twist: 0.1, curl: 0.15 }), R: pose({ lift: 0.3, open: 2.7, bend: 0.5, twist: 0.1, curl: 0.15 }) }],  // braccia in alto
-  [{ L: pose({ lift: 0.75, open: 0.1, bend: 1.3, twist: 0.95, curl: 0.1 }), R: pose({ lift: 0.75, open: 0.1, bend: 1.3, twist: 0.95, curl: 0.1 }) },
-   { L: pose({ lift: 0.55, open: 0.3, bend: 1.3, twist: 0.35, curl: 0.1 }), R: pose({ lift: 0.55, open: 0.3, bend: 1.3, twist: 0.35, curl: 0.1 }) }],  // battimani
-  [{ L: pose({ lift: 0.1, open: 0.15, bend: 0.7, twist: 0.2, curl: 0.4, wrist: 0.3 }), R: pose({ lift: 0.1, open: 0.05, bend: 0.45, twist: 0.1, curl: 0.4 }) },
-   { L: pose({ lift: 0.1, open: 0.05, bend: 0.45, twist: 0.1, curl: 0.4 }), R: pose({ lift: 0.1, open: 0.15, bend: 0.7, twist: 0.2, curl: 0.4, wrist: 0.3 }) }],  // groove rilassato
+  { name: 'pugni', arms: [
+    { L: pose({ lift: 0.55, open: 0.15, bend: 1.7, twist: 0.35, curl: 0.9 }), R: pose({ lift: 0.15, open: 0.1, bend: 1.2, twist: 0.3, curl: 0.9 }) },
+    { L: pose({ lift: 0.15, open: 0.1, bend: 1.2, twist: 0.3, curl: 0.9 }), R: pose({ lift: 0.55, open: 0.15, bend: 1.7, twist: 0.35, curl: 0.9 }) }] },
+  { name: 'braccia in alto', arms: [
+    { L: pose({ lift: 0.3, open: 2.7, bend: 0.5, twist: 0.1, curl: 0.15 }), R: pose({ lift: 0.3, open: 2.3, bend: 0.8, twist: 0.1, curl: 0.15 }) },
+    { L: pose({ lift: 0.3, open: 2.3, bend: 0.8, twist: 0.1, curl: 0.15 }), R: pose({ lift: 0.3, open: 2.7, bend: 0.5, twist: 0.1, curl: 0.15 }) }] },
+  { name: 'battimani', arms: [
+    { L: pose({ lift: 0.75, open: 0.1, bend: 1.3, twist: 0.95, curl: 0.1 }), R: pose({ lift: 0.75, open: 0.1, bend: 1.3, twist: 0.95, curl: 0.1 }) },
+    { L: pose({ lift: 0.55, open: 0.3, bend: 1.3, twist: 0.35, curl: 0.1 }), R: pose({ lift: 0.55, open: 0.3, bend: 1.3, twist: 0.35, curl: 0.1 }) }] },
+  { name: 'groove', arms: [
+    { L: pose({ lift: 0.1, open: 0.15, bend: 0.7, twist: 0.2, curl: 0.4, wrist: 0.3 }), R: pose({ lift: 0.1, open: 0.05, bend: 0.45, twist: 0.1, curl: 0.4 }) },
+    { L: pose({ lift: 0.1, open: 0.05, bend: 0.45, twist: 0.1, curl: 0.4 }), R: pose({ lift: 0.1, open: 0.15, bend: 0.7, twist: 0.2, curl: 0.4, wrist: 0.3 }) }] },
+  { name: 'saltelli', body: { hop: 0.1 }, arms: [
+    { L: pose({ lift: 1.1, open: -0.1, bend: 1.6, twist: 0.3, curl: 0.9 }), R: pose({ lift: -0.5, open: 0.1, bend: 0.8, twist: 0.1, curl: 0.9 }) },
+    { L: pose({ lift: -0.5, open: 0.1, bend: 0.8, twist: 0.1, curl: 0.9 }), R: pose({ lift: 1.1, open: -0.1, bend: 1.6, twist: 0.3, curl: 0.9 }) }] },
+  { name: 'piroetta', body: { spin: true }, arms: [
+    // preparazione: braccia tonde davanti, poi in alto a corona mentre gira
+    { L: pose({ lift: 0.6, open: 0.1, bend: 1.1, twist: 0.9, curl: 0.2 }), R: pose({ lift: 0.6, open: 0.1, bend: 1.1, twist: 0.9, curl: 0.2 }) },
+    { L: pose({ lift: 0.6, open: 0.1, bend: 1.1, twist: 0.9, curl: 0.2 }), R: pose({ lift: 0.6, open: 0.1, bend: 1.1, twist: 0.9, curl: 0.2 }) },
+    { L: pose({ lift: 0.3, open: 2.75, bend: 0.8, twist: 0.8, curl: 0.2 }), R: pose({ lift: 0.3, open: 2.75, bend: 0.8, twist: 0.8, curl: 0.2 }) },
+    { L: pose({ lift: 0.3, open: 2.75, bend: 0.8, twist: 0.8, curl: 0.2 }), R: pose({ lift: 0.3, open: 2.75, bend: 0.8, twist: 0.8, curl: 0.2 }) }] },
+  { name: 'macarena', body: { hips: 2.2 }, arms: (() => {
+    const fwd = pose({ lift: 1.5, open: -0.35, bend: 0.05, twist: 0, curl: 0.05 });
+    const up = pose({ lift: 1.5, open: -0.35, bend: 0.05, twist: 0, curl: 0.05, wrist: -0.5 });       // palmo in su
+    const shoulder = pose({ lift: 1.3, open: -0.2, bend: 2.0, twist: 1.25, curl: 0.1 });          // mano sulla spalla opposta
+    const head = pose({ lift: 0.35, open: 2.25, bend: 2.45, twist: 0.3, curl: 0.1 });               // mani dietro la testa
+    const hip = pose({ lift: -0.15, open: 0.55, bend: 1.5, twist: -0.4, curl: 0.3 });              // mani sui fianchi
+    return [
+      { L: REST, R: fwd }, { L: fwd, R: fwd }, { L: fwd, R: up }, { L: up, R: up },
+      { L: up, R: shoulder }, { L: shoulder, R: shoulder }, { L: head, R: head }, { L: hip, R: hip },
+    ];
+  })() },
+  { name: 'ymca', arms: (() => {
+    const Y = pose({ lift: 0.25, open: 2.8, bend: 0.1, twist: 0.1, curl: 0.1 });
+    const M = pose({ lift: 0.3, open: 2.45, bend: 2.3, twist: 0.25, curl: 0.2 });
+    const A = pose({ lift: 0.25, open: 2.9, bend: 0.5, twist: 0.7, curl: 0.1 });
+    const Chi = pose({ lift: 0.2, open: 2.6, bend: 1.0, twist: 0.5, curl: 0.1 });   // la C: un braccio curvo in alto
+    const Clo = pose({ lift: 0.2, open: 1.35, bend: 1.2, twist: 0.7, curl: 0.1 });  // e l'altro curvo in basso
+    return [{ L: Y, R: Y }, { L: Y, R: Y }, { L: M, R: M }, { L: M, R: M },
+            { L: Chi, R: Clo }, { L: Chi, R: Clo }, { L: A, R: A }, { L: A, R: A }];
+  })() },
 ];
+// Nomi delle mosse che si possono chiedere a voce (strumento dance del backend).
+const DANCE_BY_NAME = Object.fromEntries(DANCE_MOVES.map((m, i) => [m.name, i]));
+const SHOW_BEATS = 16;   // senza musica, una mossa chiesta a voce dura 16 battute
 // bpm e fase arrivano dal desktop quando il microfono sente la musica; altrimenti tempo fisso.
-const dance = { music: false, weight: 0, vel: 0, beat: 0, lastBeat: -1, move: 3, bpm: DANCE_BPM, phaseErr: 0 };
+const dance = { music: false, weight: 0, vel: 0, beat: 0, lastBeat: -1, move: 3, bpm: DANCE_BPM, phaseErr: 0,
+                moveStart: 0, show: 0, wanted: -1, keep: 0 };
+// Balla se c'è musica o se le hanno chiesto una mossa, ma solo quando non sta facendo altro.
+const dancing = () => (dance.music || dance.show > 0) && state === 'idle' && !!vrm;
+
+// «Fai la macarena»: la mossa parte alla prossima battuta e resta per 16 battute (anche con la musica).
+function requestDance(name) {
+  const i = DANCE_BY_NAME[name];
+  if (i === undefined) return;
+  dance.wanted = i;
+  if (!dance.music) { dance.show = SHOW_BEATS; dance.bpm = DANCE_BPM; }
+}
 
 function syncDance(msg) {
   dance.music = !!msg.playing;
@@ -392,7 +443,7 @@ function placeZzz() {
 }
 
 function updateSit(dt) {
-  sit.target = sit.on && state === 'idle' && !dance.music && vrm ? 1 : 0;
+  sit.target = sit.on && state === 'idle' && !dancing() ? 1 : 0;
   // Si siede piano; si rialza più svelta.
   [sit.weight, sit.vel] = spring(sit.weight, sit.vel, sit.target, sit.target ? 1.3 : 2.6, dt);
   if (sit.weight < 0.002 && !sit.target) { sit.weight = 0; sit.vel = 0; return; }
@@ -436,42 +487,62 @@ function measureLegs() {
 }
 
 function updateDance(dt, t) {
-  const target = dance.music && state === 'idle' && vrm ? 1 : 0;
+  const target = dancing() ? 1 : 0;
   [dance.weight, dance.vel] = spring(dance.weight, dance.vel, target, 2.5, dt);
-  if (dance.weight < 0.002) { dance.weight = 0; return; }
+  if (dance.weight < 0.002) { dance.weight = 0; dance.spin = 0; return; }
   const fix = dance.phaseErr * Math.min(1, dt * 3);
   dance.phaseErr -= fix;
   dance.beat += (dt * dance.bpm) / 60 + fix;
   const n = Math.floor(dance.beat);
   if (n !== dance.lastBeat && target) {
-    if (n % 8 === 0) {  // nuovo passo, diverso dal precedente
+    if (dance.wanted >= 0) {             // chiesta a voce: parte subito, alla battuta
+      dance.move = dance.wanted;
+      dance.wanted = -1;
+      dance.moveStart = n;
+      dance.keep = SHOW_BEATS;
+    } else if ((n - dance.moveStart) % 8 === 0 && dance.keep <= 0) {  // nuovo passo, diverso dal precedente
       let m;
       do { m = Math.floor(Math.random() * DANCE_MOVES.length); } while (m === dance.move);
       dance.move = m;
+      dance.moveStart = n;
     }
-    gesture.goal = DANCE_MOVES[dance.move][n % 2];
+    if (dance.keep > 0) dance.keep--;
+    if (dance.show > 0 && !dance.music) dance.show--;
+    const mv = DANCE_MOVES[dance.move];
+    gesture.goal = mv.arms[(n - dance.moveStart) % mv.arms.length];
     gesture.omega = 11;
-    gesture.leanGoal = n % 2 ? 0.5 : -0.5;
+    gesture.leanGoal = mv.body?.spin ? 0 : n % 2 ? 0.5 : -0.5;
   }
   dance.lastBeat = n;
 }
 
-/** Corpo che balla: ginocchia, fianchi, busto e testa, pesati da dance.weight. */
+/** Corpo che balla: ginocchia, fianchi, busto e testa, pesati da dance.weight; saltelli e giravolte per le mosse
+ *  che li hanno. */
 function applyDance(f) {
   const w = dance.weight;
   const hips = bone('hips');
   if (!hips) return;
   const b = dance.beat;
+  const body = DANCE_MOVES[dance.move]?.body || {};
   const dip = 0.5 + 0.5 * Math.cos(2 * Math.PI * b);   // giù sul battere
-  const side = Math.sin(Math.PI * b);                   // un fianco per battuta
+  const side = Math.sin(Math.PI * b) * (body.hips || 1); // un fianco per battuta
   const knee = 0.25 * dip * w;
-  hips.position.y = legs.hipsY - legs.len * (1 - Math.cos(knee));
-  hips.rotation.set(0, side * 0.12 * w, side * 0.07 * w * f);
+  // Saltello: in aria a metà battuta, giù (ginocchia piegate) sul battere.
+  const air = body.hop ? Math.max(0, Math.sin(Math.PI * (b - Math.floor(b)))) * w : 0;
+  hips.position.y = legs.hipsY - legs.len * (1 - Math.cos(knee)) + (body.hop || 0) * air;
+  // Giravolta: nelle battute 3 e 4 di ogni gruppo da 4 fa un giro intero, partendo e fermandosi piano.
+  let spin = 0;
+  if (body.spin) {
+    const p = (((b - dance.moveStart) % 4) + 4) % 4 / 4;
+    const k = Math.min(1, Math.max(0, (p - 0.5) * 2));
+    spin = 2 * Math.PI * k * k * (3 - 2 * k);
+  }
+  hips.rotation.set(0, side * 0.12 * w + spin * (w > 0.5 ? 1 : 0), side * 0.07 * w * f);
   for (const s of ['left', 'right']) {
     const up = bone(s + 'UpperLeg'), low = bone(s + 'LowerLeg'), foot = bone(s + 'Foot');
     if (up) up.rotation.set(-knee * f, 0, -side * 0.07 * w * f);
     if (low) low.rotation.x = 2 * knee * f;
-    if (foot) foot.rotation.x = -knee * f;
+    if (foot) foot.rotation.x = (-knee + 0.35 * air) * f;  // in aria le punte vanno giù
   }
 }
 
@@ -892,6 +963,9 @@ function handleMessage(msg) {
       break;
     case 'music':
       syncDance(msg);
+      break;
+    case 'dance':
+      requestDance(String(msg.move || ''));
       break;
     case 'bored':
       sit.on = !!msg.on;

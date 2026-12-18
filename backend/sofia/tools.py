@@ -341,6 +341,7 @@ class ToolBox:
             ))
         if t.get("look", True):
             self._add_look_tools()
+            self._add_dance_tool()
         if t.get("music", True):
             self._add_music_tools()
         if t.get("media"):
@@ -898,6 +899,27 @@ class ToolBox:
                 _obj({}, []),
                 lambda: show_page(home),
             ))
+
+    def _add_dance_tool(self):
+        mosse = ["macarena", "ymca", "piroetta", "saltelli", "pugni", "braccia in alto", "battimani", "groove"]
+
+        def dance(move: str) -> str:
+            move = move.strip().lower()
+            if move not in mosse:
+                return "Mosse che so fare: " + ", ".join(mosse) + "."
+            self.ui({"type": "dance", "move": move})
+            playing = bool(self.player and getattr(self.player, "playing", False))
+            return (f"Faccio la mossa «{move}» appena finisci di parlare"
+                    + (" (sulla musica che sta suonando)." if playing else ", per qualche secondo anche senza musica."))
+
+        self._add(Tool(
+            "dance",
+            "Fai una mossa di ballo sullo schermo («fai la macarena», «balla la YMCA», «fai una piroetta», «salta a "
+            "ritmo»). Con la musica che suona continui poi a ballare da sola; senza musica la mossa dura qualche "
+            "secondo. Rispondi con una frase brevissima («Ecco la macarena!»): balli appena hai finito di parlare.",
+            _obj({"move": {"type": "string", "enum": mosse}}, ["move"]),
+            dance,
+        ))
 
     def _add_look_tools(self):
         orecchie = {"nessuna": "", "gatto": "cat", "volpe": "fox", "coniglio": "bunny", "orsetto": "bear"}
