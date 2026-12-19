@@ -63,3 +63,11 @@ body:has(#lock:not(.hidden)) > header, body:has(#lock:not(.hidden)) > main, body
 #lock.leaving .lock-card { animation: vetro-out 0.25s ease-in forwards; }
 @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 .lock-card.shake { animation: shake 0.35s; }
+/* Con la tastiera a schermo aperta lo sblocco sta nello spazio sopra di lei, più compatto. */
+body.tastiera-aperta #lock { bottom: var(--tastiera-h, 0px); padding: 8px; }
+body.tastiera-aperta .lock-card { padding: 12px 18px; display: grid; grid-template-columns: 1fr; gap: 6px; }
+body.tastiera-aperta .lock-icon, body.tastiera-aperta .lock-card .hint { display: none; }
+body.tastiera-aperta .lock-card h1 { font-size: 18px; margin: 0; }
+body.tastiera-aperta .lock-card input { margin-top: 0; }
+body.tastiera-aperta .lock-card .status { margin: 0; }
+body.tastiera-aperta .lock-card .row { margin: 0; }
