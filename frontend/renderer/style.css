@@ -592,3 +592,7 @@ body.matrix #orologio, body.matrix #meteo, body.matrix #mic-btn, body.matrix #st
   50% { transform: translate(0, -7px) rotate(12deg); } 75% { transform: translate(-5px, -3px) rotate(0deg); } }
 .cerca-testo { display: flex; flex-direction: column; font-size: 14px; line-height: 1.3; }
 .cerca-testo span { color: #6b4a7a; font-style: italic; word-break: break-word; }
+
+/* Alla lavagna il fumetto sparisce (coprirebbe il testo); con la scheda del QR si sposta alla sua destra. */
+body.alla-lavagna #bubble { opacity: 0 !important; pointer-events: none; }
+body:has(.kdoc:not(.closing)) #bubble { left: 352px !important; right: 16px !important; }

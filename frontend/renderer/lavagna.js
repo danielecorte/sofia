@@ -11,7 +11,7 @@ const SEARCH = new Set(['web_search', 'web_fetch']);
 const WRITE = new Set(['create_document', 'create_presentation', 'create_spreadsheet', 'ws_write_file', 'ws_edit_file']);
 const WRITE_FROM = 1.0, WRITE_TO = 6.8;  // il tratto di «lavagna2» in cui scrive (secondi), ripetuto
 const LOOP_FADE = 0.6;                   // dissolvenza tra la fine del tratto e il suo inizio
-const TURN = 0.8;                        // secondi per girarsi verso la lavagna (e per tornare)
+const TURN = 1.3;                        // secondi per girarsi verso la lavagna (e per tornare): più in fretta i capelli volano
 const YAW = 2.36;                        // di tre quarti, quasi di schiena: la lavagna si legge
 const BOARD_W = 1.15, BOARD_H = 0.72;    // metri, per un modello alto come quello di riferimento
 const TEX_W = 1024, TEX_H = 640;
@@ -158,6 +158,7 @@ export function createActivity({ scene, camera, canvas, bone }) {
     weight = Math.max(0, Math.min(1, weight + (writing ? dt : -dt) / TURN));
     boardShown = Math.max(0, Math.min(1, boardShown + (act.kind === 'write' ? dt / 0.5 : -dt / 0.8)));
     board.visible = boardShown > 0;
+    document.body.classList.toggle('alla-lavagna', boardShown > 0); // il fumetto coprirebbe la lavagna
     board.material.opacity = boardShown;
     if (board.visible) {
       if (shown < written.length) { shown = Math.min(written.length, shown + dt * 28); paint(); }
