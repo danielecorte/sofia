@@ -297,14 +297,14 @@ const DANCE_MOVES = [
     const Chi = pose({ lift: 0.2, open: 2.3, bend: 1.1, twist: 0, roll: 1.4, curl: 0.1 });    // la C: un braccio ad arco sopra la testa
     const Clo = pose({ lift: 0.3, open: 0.35, bend: 1.8, twist: 1.2, curl: 0.2 });            // e l'altro di traverso davanti
     return [{ L: Y, R: Y }, { L: Y, R: Y }, { L: M, R: M }, { L: M, R: M },
-            { L: Clo, R: Chi }, { L: Clo, R: Chi }, { L: A, R: A }, { L: A, R: A }];
+            { L: Clo, R: Chi, tilt: -0.4 }, { L: Clo, R: Chi, tilt: -0.4 }, { L: A, R: A }, { L: A, R: A }];
   })() },
 ];
 // Nomi delle mosse che si possono chiedere a voce (strumento dance del backend).
 const DANCE_BY_NAME = Object.fromEntries(DANCE_MOVES.map((m, i) => [m.name, i]));
 const SHOW_BEATS = 16;   // senza musica, una mossa chiesta a voce dura 16 battute
 // bpm e fase arrivano dal desktop quando il microfono sente la musica; altrimenti tempo fisso.
-const dance = { music: false, weight: 0, vel: 0, beat: 0, lastBeat: -1, move: 3, bpm: DANCE_BPM, phaseErr: 0,
+const dance = { tilt: 0, tiltVel: 0, tiltGoal: 0, music: false, weight: 0, vel: 0, beat: 0, lastBeat: -1, move: 3, bpm: DANCE_BPM, phaseErr: 0,
                 moveStart: 0, show: 0, wanted: -1, keep: 0 };
 // Balla se c'è musica o se le hanno chiesto una mossa, ma solo quando non sta facendo altro.
 const dancing = () => (dance.music || dance.show > 0) && state === 'idle' && !!vrm;
@@ -496,6 +496,7 @@ function measureLegs() {
 function updateDance(dt, t) {
   const target = dancing() ? 1 : 0;
   [dance.weight, dance.vel] = spring(dance.weight, dance.vel, target, 2.5, dt);
+  [dance.tilt, dance.tiltVel] = spring(dance.tilt, dance.tiltVel, target ? dance.tiltGoal : 0, 7, dt);
   if (dance.weight < 0.002) { dance.weight = 0; dance.spin = 0; return; }
   const fix = dance.phaseErr * Math.min(1, dt * 3);
   dance.phaseErr -= fix;
@@ -517,6 +518,7 @@ function updateDance(dt, t) {
     if (dance.show > 0 && !dance.music) dance.show--;
     const mv = DANCE_MOVES[dance.move];
     gesture.goal = mv.arms[(n - dance.moveStart) % mv.arms.length];
+    dance.tiltGoal = gesture.goal.tilt || 0;   // busto piegato di lato (la C della YMCA)
     gesture.omega = 11;
     gesture.leanGoal = mv.body?.spin ? 0 : n % 2 ? 0.5 : -0.5;
   }
@@ -611,8 +613,8 @@ function animate() {
     const tired = Math.max(0, 0.55 - mood.shown.energy) / 0.5; // 0 = riposata, ~1 = stanchissima
     breath += dt * 1.6 * (1 - 0.35 * tired);
     if (spine) spine.rotation.set(Math.sin(breath) * 0.015 * (1 + 0.6 * tired) * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07 - dside * 0.1 * dw,
-      (Math.sin(t * 0.7) * 0.02 - dside * 0.1 * dw) * f);
-    if (chest) chest.rotation.x = Math.sin(breath + 0.5) * 0.02 * f;
+      (Math.sin(t * 0.7) * 0.02 - dside * 0.1 * dw + dance.tilt * 0.55 * dw) * f);
+    if (chest) { chest.rotation.x = Math.sin(breath + 0.5) * 0.02 * f; chest.rotation.z = dance.tilt * 0.45 * dw * f; }
     const sw = sit.weight;
     if (spine && sw) spine.rotation.x += (0.18 - 0.08 * Math.sin(sit.sigh * Math.PI)) * sw * f;
     if (chest && sw) chest.rotation.x += 0.1 * sw * f;
