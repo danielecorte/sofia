@@ -25,7 +25,8 @@ const SKIP = /eyewhite|highlight|eyeline|eyelash|mouth|eyeextra/i;
 export const EARS = { '': 'Nessuna', cat: 'Gatto', fox: 'Volpe', bunny: 'Coniglio', bear: 'Orsetto' };
 export const TAILS = { '': 'Nessuna', cat: 'Gatto', fox: 'Volpe' };
 export const HORNS = { '': 'Nessuna', devil: 'Diavoletto' };
-export const DEFAULT_LOOK = { colors: {}, head: 1, smile: 0, ears: '', tail: '', horns: '', extraColor: '#e8a05c' };
+// accessori: nel chiosco si veste secondo il meteo e la stagione (paraorecchie, sciarpa, fiocco, fiori…; accessori.js).
+export const DEFAULT_LOOK = { colors: {}, head: 1, smile: 0, ears: '', tail: '', horns: '', extraColor: '#e8a05c', accessori: true };
 export const LIMITS = { head: [0.8, 1.3], smile: [0, 0.5] };
 
 const baseName = (m) => (m.name || '').replace(/\s*\((Outline|Instance)\)/gi, '').trim();
@@ -222,6 +223,7 @@ export function normalizeLook(look) {
   if (look.tail in TAILS) out.tail = look.tail;
   if (look.horns in HORNS) out.horns = look.horns;
   if (/^#[0-9a-f]{6}$/i.test(look.extraColor)) out.extraColor = look.extraColor.toLowerCase();
+  if (look.accessori === false) out.accessori = false;
   for (const [k, v] of Object.entries(look.colors || {})) if (/^#[0-9a-f]{6}$/i.test(v)) out.colors[k] = v.toLowerCase();
   for (const k of ['head', 'smile']) {
     const n = Number(look[k]);
@@ -258,7 +260,7 @@ export function applyLookLive(vrm, look, parts) {
 // ------------------------------------------------------------------ orecchie, coda e corna
 
 // Misure della testa in posa di riposo (spazio del mondo, il modello guarda verso +Z).
-function headInfo(vrm) {
+export function headInfo(vrm) {
   if (vrm.scene.userData.headInfo) return vrm.scene.userData.headInfo;
   vrm.scene.updateMatrixWorld(true);
   const headPos = vrm.humanoid.getNormalizedBoneNode('head').getWorldPosition(new THREE.Vector3());

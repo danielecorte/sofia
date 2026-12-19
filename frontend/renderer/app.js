@@ -8,6 +8,7 @@ import { createRetarget } from './mocap.js';
 import { createActivity } from './lavagna.js';
 import { createWake, BED } from './risveglio.js';
 import { createSky } from './cielo.js';
+import { createAccessories } from './accessori.js';
 import ALZARSI from './mocap/alzarsi.js';
 import STIRACCHIARSI from './mocap/stiracchiarsi.js';
 
@@ -104,6 +105,9 @@ async function loadVRM(buffer) {
   vrm.update(0);
   measureLegs();
   frameCamera();
+  // Accessori del meteo (chiosco): si attaccano al modello ancora a riposo.
+  accessories?.dispose();
+  accessories = cfg.kiosk ? createAccessories(vrm) : null;
   mo.retarget = ALZARSI ? createRetarget(vrm) : null;  // movimenti registrati adattati a questo modello
 }
 
@@ -182,8 +186,28 @@ const THINK = {
   L: pose({ lift: 0.45, open: 0.08, bend: 1.75, twist: 1.0, curl: 0.5, wrist: 0.1 }),
 };
 
+// Accessori del meteo e delle stagioni (accessori.js), scelti da wardrobe() ogni pochi secondi.
+let accessories = null;
+const FLOWERS = pose({ lift: 0.5, open: 0.12, bend: 1.6, twist: 0.45, curl: 1.0 });   // il mazzolino nella sinistra
+let flowersOn = false;
+let wardrobeAt = 0;
+
+/** Cosa indossa adesso: dal meteo (temperatura, sole, giorno o notte) e dalla stagione. */
+function wardrobe(awake) {
+  const w = sky?.weather();
+  if (!w || !sky.enabled() || look?.accessori === false || !Number.isFinite(w.temp)) return [];
+  const d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate();
+  const spring = md >= 320 && md <= 620;
+  const t = w.temp;
+  if (t <= 8) return ['paraorecchie', 'sciarpa'];
+  if (t <= 14) return spring ? ['sciarpa', 'fiocco'] : ['sciarpa'];
+  if (t >= 26 && w.isDay && (w.kind === 'sereno' || w.kind === 'poco')) return awake ? ['paglia', 'occhiali'] : [];
+  if (spring) return awake && w.kind !== 'pioggia' && w.kind !== 'temporale' ? ['fiocco', 'fiori'] : ['fiocco'];
+  return [];
+}
+
 // Con la pioggia (meteo disegnato) tiene l'ombrello con la destra, davanti al petto.
-const UMBRELLA = pose({ lift: 0.55, open: 0.2, bend: 1.55, twist: 0.3, curl: 1.0, wrist: 0.1 });
+const UMBRELLA = pose({ lift: 0.55, open: 0.2, bend: 1.55, twist: 0.3, curl: 1.45, wrist: 0.1 });   // pugno chiuso sull'asta
 let umbrellaOn = false;
 
 // Molla critica per ogni valore: parte e si ferma con dolcezza, senza scatti né rimbalzi.
@@ -239,11 +263,12 @@ function updateGesture(dt) {
   }
   umbrellaOn = !!sky?.raining() && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3
     && !activity.isWriting();
+  flowersOn = !!accessories?.has('fiori') && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3;
   for (const s of ['L', 'R']) {
-    const goal = umbrellaOn && s === 'R' ? UMBRELLA : gesture.goal[s];
+    const goal = umbrellaOn && s === 'R' ? UMBRELLA : flowersOn && s === 'L' ? FLOWERS : gesture.goal[s];
     for (const k of KEYS) {
       // Dita e polso arrivano un attimo dopo il braccio (follow-through).
-      const omega = k === 'curl' ? gesture.omega * 0.6 : umbrellaOn && s === 'R' ? 4 : gesture.omega;
+      const omega = k === 'curl' ? gesture.omega * 0.6 : (umbrellaOn && s === 'R') || (flowersOn && s === 'L') ? 4 : gesture.omega;
       [gesture.cur[s][k], gesture.vel[s][k]] = spring(gesture.cur[s][k], gesture.vel[s][k], goal[k], omega, dt);
     }
   }
@@ -825,6 +850,11 @@ function animate() {
       frame.shown = camY + camZ * 1000;
     }
     wake?.update(dt);
+    if (accessories && (wardrobeAt -= dt) <= 0) {
+      wardrobeAt = 3;
+      accessories.set(wardrobe(nap.waking < 0 && !nap.asleep && nap.tobed < 0));
+    }
+    accessories?.update(dt);
     sky?.update(dt, umbrellaOn && Math.abs(gesture.cur.R.bend - UMBRELLA.bend) < 0.35);   // apre l'ombrello con la mano in posizione
     animateExtras(vrm, t);
     vrm.update(dt);

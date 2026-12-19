@@ -42,3 +42,6 @@
   background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .cpick input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 34px; height: 34px; border-radius: 50%;
   background: #fff; border: 3px solid #3a1d4a; box-shadow: 0 1px 4px #0005; }
+
+.check { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.check input { width: 20px; height: 20px; }

@@ -24,6 +24,8 @@ function minutesOf(iso) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+const HOOK = 0.055;   // il manico a uncino, sotto il pugno
+
 /** L'ombrello: cupola a spicchi rosa e bianchi, asta, manico a uncino. Sta in piedi lungo +Y, manico in basso. */
 function buildUmbrella() {
   const g = new THREE.Group();
@@ -40,9 +42,9 @@ function buildUmbrella() {
   canopy.add(tip);
   const shaftMat = new THREE.MeshStandardMaterial({ color: 0x5b2a6e, roughness: 0.5 });
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1, 8), shaftMat);
-  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.011, 8, 16, Math.PI), shaftMat);
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.01, 8, 16, Math.PI), shaftMat);
   hook.rotation.z = Math.PI;   // l'uncino in giù
-  hook.position.set(0.035, -0.04, 0);
+  hook.position.set(0.028, -HOOK, 0);
   g.add(canopy, shaft, hook);
   return { group: g, canopy, shaft, hook, radius: R };
 }
@@ -204,9 +206,13 @@ export function createSky({ scene, camera, canvas, bone }) {
   umb.group.visible = false;
   scene.add(umb.group);
   let open = 0;
-  const hand = new THREE.Vector3(), head = new THREE.Vector3();
+  const hand = new THREE.Vector3(), head = new THREE.Vector3(), grip = new THREE.Vector3();
 
   return {
+    /** Gli ultimi dati del meteo (temperatura, tipo di tempo, giorno o notte), o null. */
+    weather: () => state.weather,
+    /** Il meteo disegnato è acceso (Impostazioni). */
+    enabled: () => state.on,
     /** Dati nuovi dalla scheda del meteo. */
     setWeather(w) { state.weather = w; apply(); },
     /** Impostazioni: false = niente meteo disegnato (resta solo la scheda). */
@@ -230,7 +236,10 @@ export function createSky({ scene, camera, canvas, bone }) {
       if (!umb.group.visible) return;
       const h = bone('rightHand'), hd = bone('head');
       if (!h || !hd) return;
-      h.getWorldPosition(hand);
+      // L'asta passa nel pugno: tra le nocche e le dita piegate del medio, non dal polso.
+      const k1 = bone('rightMiddleProximal'), k2 = bone('rightMiddleIntermediate');
+      if (k1 && k2) hand.copy(k1.getWorldPosition(grip)).add(k2.getWorldPosition(head)).multiplyScalar(0.5);
+      else h.getWorldPosition(hand);
       hd.getWorldPosition(head);
       const top = head.y + 0.42;
       const L = Math.max(0.3, top - hand.y);
@@ -238,7 +247,7 @@ export function createSky({ scene, camera, canvas, bone }) {
       const dx = (head.x - hand.x) * 0.25, dz = (head.z - hand.z) * 0.25;   // quasi dritto: la cupola copre già la testa
       umb.group.position.copy(hand);
       umb.group.rotation.set(Math.atan2(dz, L), 0, -Math.atan2(dx, L));
-      umb.shaft.scale.y = L; umb.shaft.position.y = L / 2;
+      umb.shaft.scale.y = L + HOOK; umb.shaft.position.y = (L - HOOK) / 2;   // dal manico in su
       umb.canopy.position.y = L - umb.radius * 0.55;   // la punta della cupola in cima all'asta
       // Si apre: gli spicchi si allargano dall'asta.
       umb.canopy.scale.set(0.15 + 0.85 * open, 0.55 * (0.6 + 0.4 * open), 0.15 + 0.85 * open);

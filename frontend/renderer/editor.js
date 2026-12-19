@@ -157,6 +157,7 @@ function buildPanel() {
     sel.addEventListener('change', () => { look[id] = sel.value; update(true); });
   }
   $('extra-color').addEventListener('input', () => { look.extraColor = $('extra-color').value; update(); });
+  $('accessori').addEventListener('change', () => { look.accessori = $('accessori').checked; refreshPanel(); });
   // Testa e sorriso non toccano i colori: niente ricolorazione (lenta) a ogni passo del cursore.
   // Il sorriso lo applica animate() a ogni fotogramma; la testa basta scalarla (orecchie e corna sono attaccate a lei).
   $('smile').addEventListener('input', () => { look.smile = Number($('smile').value); refreshPanel(); });
@@ -179,6 +180,7 @@ function refreshPanel() {
   }
   for (const id of ['ears', 'tail', 'horns']) $(id).value = look[id];
   $('extra-color').value = look.extraColor;
+  $('accessori').checked = look.accessori !== false;
   $('head').value = look.head;
   $('smile').value = look.smile;
   $('head-out').textContent = `${Math.round(look.head * 100)}%`;
@@ -221,7 +223,7 @@ window.chiudiDaSolo?.({ close: () => closeWindow() }); // chiosco: lasciato lì,
 animate();
 try {
   const info = await window.editor.info();
-  if (info.kiosk) touchColorPicker();
+  if (info.kiosk) { touchColorPicker(); $('weather-wear').classList.remove('hidden'); }
   if (!info.model) {
     $('model-name').textContent = 'Nessun modello: scegline uno da Impostazioni… o trascina un .vrm sull\'avatar.';
   } else {

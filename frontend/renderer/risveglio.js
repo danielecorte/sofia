@@ -77,10 +77,10 @@ export function createWake({ scene, camera, canvas }) {
     p = Math.min(1, Math.max(0, p));
     if (Math.abs(p - night) < 0.002 && warm === warmNow) return;
     night = p; warmNow = warm;
-    const sky = warm ? SKY : [SKY[0], EVENING, SKY[2]];
+    const palette = warm ? SKY : [SKY[0], EVENING, SKY[2]];
     const a = p < 0.5 ? 0 : 1, k = p < 0.5 ? p * 2 : p * 2 - 1;
     const s = (k * k * (3 - 2 * k));
-    const stops = sky[a].map((c, i) => c.map((v, j) => v + (sky[a + 1][i][j] - v) * s));
+    const stops = palette[a].map((c, i) => c.map((v, j) => v + (palette[a + 1][i][j] - v) * s));
     const css = stops.map(([r, g, b, al], i) => `rgba(${r | 0},${g | 0},${b | 0},${al.toFixed(3)}) ${[0, 45, 100][i]}%`);
     sky.style.background = `linear-gradient(to top, ${css.join(', ')})`;
     sky.classList.toggle('hidden', p >= 1);

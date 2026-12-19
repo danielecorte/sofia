@@ -953,6 +953,7 @@ function saveLook(look) {
   clean.tail = pick(look?.tail, ['cat', 'fox']);
   clean.horns = pick(look?.horns, ['devil']);
   clean.extraColor = /^#[0-9a-f]{6}$/i.test(look?.extraColor) ? look.extraColor : '#e8a05c';
+  clean.accessori = look?.accessori !== false;
   fs.writeFileSync(lookFile(model), JSON.stringify(clean, null, 1));
 }
 

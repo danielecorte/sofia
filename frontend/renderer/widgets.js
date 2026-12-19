@@ -307,7 +307,7 @@ function buildWeather(onWeather) {
       box.classList.remove('hidden', 'stale');
       fails = 0;
       // Per il meteo disegnato (cielo.js): com'è adesso, e alba e tramonto di oggi e domani (ora di casa).
-      onWeather?.({ code: c.weather_code, kind, isDay: !!c.is_day, wind: c.wind_speed_10m,
+      onWeather?.({ code: c.weather_code, kind, isDay: !!c.is_day, wind: c.wind_speed_10m, temp: c.temperature_2m,
                     sunrise: d.sunrise || [], sunset: d.sunset || [] });
     } catch (e) {
       console.warn('meteo non disponibile:', e.message);
