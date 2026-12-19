@@ -443,7 +443,9 @@ class ToolBox:
         if t.get("weather", True):
             self._add_weather_tools()
 
-        if t.get("workspace", True):
+        # Chiosco: niente cartella di lavoro (non c'è modo di sceglierla, e i comandi girano con l'utente che
+        # possiede anche la password delle Impostazioni).
+        if t.get("workspace", True) and not self.kiosk:
             self._add_workspace_tools()
 
         # Claude cerca sul web dai server di Anthropic; gli altri cervelli con questi strumenti.
