@@ -274,7 +274,7 @@ servizi_sistema() {
 """Aggiornamenti di Debian per il chiosco di sofIA (da root; scritto da installa_chiosco.sh, non modificare).
 
   sistema.py controlla   apt update, scarica gli aggiornamenti (senza installarli) e scrive quanti sono
-  sistema.py richieste   esegue le richieste di sofIA, file vuoti in richieste/: installa, controlla, riavvia
+  sistema.py richieste   esegue le richieste di sofIA, file vuoti in richieste/: installa, controlla, riavvia, spegni
 
 Lo stato per sofIA, che non è root, è in sistema.json: stato (nessuno, disponibili, scarico, installo, fatto,
 errore), pacchetti (quanti ne restano), nomi, progresso (0-100) e pacchetto durante l'installazione, installati,
@@ -403,6 +403,11 @@ def richieste():
             installa()
         elif "controlla" in nomi:
             controlla()
+        # sofIA non può spegnere da sola: senza polkit logind lo permette solo a root.
+        if "spegni" in nomi:
+            registra("spegnimento chiesto da sofIA")
+            subprocess.run(["systemctl", "poweroff"])
+            return
         if "riavvia" in nomi:
             registra("riavvio chiesto da sofIA")
             scrivi(riavvio=False)

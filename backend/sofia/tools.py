@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from . import sistema
 from .workspace import Workspace
 
 IS_WIN = sys.platform == "win32"
@@ -112,6 +113,11 @@ def power_action(action: str, delay_seconds: int = 10) -> str:
     delay = max(5, min(int(delay_seconds), 24 * 3600))
 
     def go():
+        # Chiosco: spegne e riavvia il servizio di root (sofIA non ha i permessi e sul NUC non c'è polkit).
+        if action in ("spegni", "riavvia") and sistema.available():
+            if not sistema.request(action):
+                print(f"[tools] errore {action}: non riesco a scrivere la richiesta al servizio di sistema")
+            return
         try:
             subprocess.Popen(cmd)
         except Exception as e:  # noqa: BLE001

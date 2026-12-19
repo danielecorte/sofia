@@ -1034,7 +1034,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (kiosk) { // a tutto schermo non si trascina: un tocco è un tocco
     // Col dito non c'è il tasto destro: toccare lei la fa ascoltare, toccare lo sfondo apre il menu.
     if (touchesAvatar(e)) onAvatarClick();
-    else { clearTimeout(clickTimer); window.sofia.contextMenu(); }
+    else { clearTimeout(clickTimer); kiosk.openMenu(); }
     return;
   }
   drag = { x: e.screenX, y: e.screenY, moved: false };
@@ -1120,7 +1120,10 @@ function touchesAvatar(e) {
   for (let i = 3; i < px.length; i += 4) if (px[i] >= 20) return true;
   return false;
 }
-canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); window.sofia.contextMenu(); });
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (kiosk) kiosk.openMenu(); else window.sofia.contextMenu();
+});
 
 function openTextInput() {
   window.sofia.focusInput();

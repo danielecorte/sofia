@@ -35,7 +35,7 @@ def mtime() -> float:
 
 
 def request(what: str) -> bool:
-    """what: installa, controlla o riavvia."""
+    """what: installa, controlla, riavvia o spegni."""
     try:
         (RICHIESTE / what).touch()
         return True

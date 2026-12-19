@@ -391,8 +391,8 @@ const BACKGROUNDS = [
   ['mare', 'Mare'], ['circuito', 'Circuito elettronico'], ['tinta', 'Tinta unita'],
 ];
 
-function buildKioskMenu() {
-  return Menu.buildFromTemplate([
+function kioskMenuTemplate() {
+  return [
     { label: 'Parla adesso', click: () => win.webContents.send('tray', 'wake') },
     { label: 'Scrivi un messaggio', click: () => { win.focus(); win.webContents.send('tray', 'text'); } },
     { label: 'Interrompi', click: () => win.webContents.send('tray', 'stop') },
@@ -426,7 +426,28 @@ function buildKioskMenu() {
     { label: 'Personalizza avatar…', click: openEditor },
     { label: 'Impostazioni…', click: () => openSetup(false) },
     { label: 'Informazioni su sofIA…', click: showAbout },
-  ]);
+  ];
+}
+
+function buildKioskMenu() {
+  return Menu.buildFromTemplate(kioskMenuTemplate());
+}
+
+// Sotto cage il menu nativo (GTK) non compare, tanto meno col dito: il chiosco lo disegna nella pagina
+// (renderer/kiosk.js) con le stesse voci. Qui si passano le voci senza le funzioni e si eseguono per id.
+let kioskMenuClicks = new Map();
+function kioskMenuData() {
+  kioskMenuClicks = new Map();
+  const conv = (items, prefix) => items.map((it, i) => {
+    if (it.type === 'separator') return { type: 'separator' };
+    const id = `${prefix}${i}`;
+    if (it.click) kioskMenuClicks.set(id, { click: it.click, type: it.type, checked: !!it.checked });
+    return {
+      id, label: it.label, type: it.type || 'normal', checked: !!it.checked,
+      submenu: it.submenu ? conv(it.submenu, `${id}.`) : undefined,
+    };
+  });
+  return conv(kioskMenuTemplate(), '');
 }
 
 function buildMenu() {
@@ -948,6 +969,12 @@ ipcMain.on('ignore-mouse', (e, ignore) => {
 });
 
 ipcMain.on('context-menu', (e) => { if (fromAvatar(e)) buildMenu().popup({ window: win }); });
+ipcMain.handle('kiosk-menu', (e) => (fromAvatar(e) && KIOSK ? kioskMenuData() : []));
+ipcMain.on('kiosk-menu-click', (e, id) => {
+  const item = fromAvatar(e) && KIOSK && kioskMenuClicks.get(String(id));
+  if (!item) return;
+  item.click({ checked: item.type === 'checkbox' ? !item.checked : true });
+});
 ipcMain.on('panel-page', (e, url, rect) => { if (fromAvatar(e) && KIOSK) openPage(String(url), rect); });
 ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect); });
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });

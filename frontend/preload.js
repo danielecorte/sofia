@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('sofia', {
   resizeScale: (factor) => ipcRenderer.send('resize-scale', factor),
   ignoreMouse: (ignore) => ipcRenderer.send('ignore-mouse', ignore),
   contextMenu: () => ipcRenderer.send('context-menu'),
+  kioskMenu: () => ipcRenderer.invoke('kiosk-menu'),
+  kioskMenuClick: (id) => ipcRenderer.send('kiosk-menu-click', id),
   focusInput: () => ipcRenderer.send('focus-input'),
   onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),
   onTray: (cb) => ipcRenderer.on('tray', (_e, action) => cb(action)),

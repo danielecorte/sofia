@@ -323,8 +323,51 @@ export function initKiosk({ send, fit }) {
     micBtn.classList.add('flash');
   }
 
+  // ------------------------------------------------------------ menu (toccando lo sfondo)
+  // Il menu nativo sotto cage non compare: lo stesso menu (voci da main.js) disegnato qui, a pulsanti grandi.
+  let menuBox = null;
+  function closeMenu() { menuBox?.remove(); menuBox = null; }
+  async function openMenu() {
+    closeMenu();
+    const items = await window.sofia.kioskMenu();
+    if (!items?.length) return;
+    menuBox = el('div', 'kmenu');
+    menuBox.addEventListener('pointerdown', (e) => { if (e.target === menuBox) { e.preventDefault(); closeMenu(); } });
+    const card = el('div', 'kmenu-card');
+    // Sta sopra di lei: col pannello aperto la pagina web copre la parte sinistra dello schermo.
+    const r = document.getElementById('scene').getBoundingClientRect();
+    card.style.left = `${r.left + 12}px`;
+    card.style.width = `${r.width - 24}px`;
+    menuBox.append(card);
+    document.body.append(menuBox);
+    const show = (list, title) => {
+      card.replaceChildren();
+      if (title) {
+        const back = el('button', 'kmenu-back', `‹ ${title}`);
+        back.onclick = () => show(items, null);
+        card.append(back);
+      }
+      const grid = el('div', 'kmenu-grid');
+      for (const it of list) {
+        if (it.type === 'separator') continue;
+        const mark = it.type === 'checkbox' ? (it.checked ? '☑ ' : '☐ ') : it.type === 'radio' && it.checked ? '● ' : '';
+        const b = el('button', `kmenu-item${it.checked ? ' on' : ''}`, mark + it.label + (it.submenu ? ' ›' : ''));
+        b.onclick = () => {
+          if (it.submenu) return show(it.submenu, it.label);
+          closeMenu();
+          window.sofia.kioskMenuClick(it.id);
+        };
+        grid.append(b);
+      }
+      card.append(grid);
+    };
+    show(items, null);
+  }
+
   return {
     boot,
+    openMenu,
+    closeMenu,
     setBackground,
     setClockStyle: widgets.setClockStyle,
     setWeatherPlace: widgets.setWeatherPlace,
