@@ -215,6 +215,14 @@ export function initKiosk({ send, fit }) {
     back.disabled = !info.canGoBack;
   });
 
+  // Un documento di sofIA (PDF o HTML in ~/Documenti) nel pannello: main.js controlla il percorso.
+  function showDoc(file) {
+    body.replaceChildren(el('div', 'panel-loading', 'Apro il documento…'));
+    open('page', file.split(/[\\/]/).pop());
+    back.disabled = true;
+    requestAnimationFrame(() => window.sofia.docShow(file, pageRect()));
+  }
+
   function showPage(url) {
     body.replaceChildren(el('div', 'panel-loading', 'Carico la pagina…'));
     open('page', url);
@@ -445,7 +453,12 @@ export function initKiosk({ send, fit }) {
     const tabs = el('div', 'kdoc-tabs');
     const ok = el('button', 'kabout-ok', 'Chiudi');
     ok.onclick = close;
+    const see = el('button', 'kdoc-see', 'Guarda');
+    let current = null;
+    see.onclick = () => { close(); showDoc(current); };
     const pick = async (file) => {
+      current = file;
+      see.classList.toggle('hidden', !/\.(pdf|html?)$/i.test(file));
       const base = file.split(/[\/]/).pop();
       const ext = base.split('.').pop().toLowerCase();
       name.textContent = `${ICON[ext] || '📄'} ${base}`;
@@ -467,7 +480,9 @@ export function initKiosk({ send, fit }) {
         tabs.append(b);
       }
     }
-    card.append(title, name, qr, hint, tabs, ok);
+    const buttons = el('div', 'kdoc-buttons');
+    buttons.append(see, ok);
+    card.append(title, name, qr, hint, tabs, buttons);
     box.append(card);
     document.body.append(box);
     autoClose(box, close, 180000);

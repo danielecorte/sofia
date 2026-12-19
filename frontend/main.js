@@ -240,7 +240,7 @@ function sendPageInfo() {
   win.webContents.send('page-info', { title: wc.getTitle(), url: wc.getURL(), canGoBack: wc.navigationHistory.canGoBack() });
 }
 
-function openPage(url, rect) {
+function openPage(url, rect, localDoc = false) {
   if (!win || win.isDestroyed()) return;
   let u;
   try {
@@ -248,9 +248,11 @@ function openPage(url, rect) {
   } catch {
     return;
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
+  // file:// solo per un documento di ~/Documenti già controllato (doc-show), mai per indirizzi dal renderer.
+  if (u.protocol !== 'https:' && u.protocol !== 'http:' && !(localDoc && u.protocol === 'file:')) return;
   if (!pageView) {
-    pageView = new WebContentsView({ webPreferences: { session: pageSession(), sandbox: true, contextIsolation: true } });
+    // plugins: il visore dei PDF di Chromium, per i documenti creati da sofIA.
+    pageView = new WebContentsView({ webPreferences: { session: pageSession(), sandbox: true, contextIsolation: true, plugins: true } });
     pageView.setBackgroundColor('#ffffff');
     const wc = pageView.webContents;
     // Link che aprirebbero una nuova finestra: nello stesso pannello.
@@ -1041,6 +1043,16 @@ ipcMain.handle('doc-qr', async (e, file) => {
   return telefono.offerFile(real);
 });
 ipcMain.on('doc-qr-stop', (e) => { if (fromAvatar(e)) telefono.stopOffer(); });
+// Chiosco: «Guarda» nella scheda del documento: il PDF (o la pagina HTML) nel pannello accanto a lei.
+ipcMain.on('doc-show', (e, file, rect) => {
+  if (!fromAvatar(e) || !KIOSK) return;
+  try {
+    const docs = fs.realpathSync(path.join(os.homedir(), 'Documenti'));
+    const real = fs.realpathSync(String(file));
+    if (!real.startsWith(docs + path.sep) || !/\.(pdf|html?)$/i.test(real)) return;
+    openPage(require('url').pathToFileURL(real).toString(), rect, true);
+  } catch {}
+});
 ipcMain.handle('kiosk-menu', (e) => (fromAvatar(e) && KIOSK ? kioskMenuData() : []));
 ipcMain.on('kiosk-menu-click', (e, id) => {
   const item = fromAvatar(e) && KIOSK && kioskMenuClicks.get(String(id));

@@ -596,3 +596,8 @@ body.matrix #orologio, body.matrix #meteo, body.matrix #mic-btn, body.matrix #st
 /* Alla lavagna il fumetto sparisce (coprirebbe il testo); con la scheda del QR si sposta alla sua destra. */
 body.alla-lavagna #bubble { opacity: 0 !important; pointer-events: none; }
 body:has(.kdoc:not(.closing)) #bubble { left: 352px !important; right: 16px !important; }
+
+.kdoc-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kdoc-buttons:has(.kdoc-see.hidden) { grid-template-columns: 1fr; }
+.kmenu .kdoc-buttons button { text-align: center; }
+.kdoc-see.hidden { display: none; }

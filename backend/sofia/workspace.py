@@ -361,8 +361,19 @@ def _md_to_html(markdown_text: str) -> str:
     return markdown.markdown(markdown_text, extensions=["extra", "sane_lists", "toc"])
 
 
+def _signature_html() -> str:
+    """La firma di sofIA (caricatura e nome) in fondo al documento, a destra."""
+    import base64
+
+    from .firma import SVG
+
+    data = base64.b64encode(SVG.encode()).decode()
+    return ("<div style='margin-top:2.2em;text-align:right;page-break-inside:avoid'>"
+            f"<img src='data:image/svg+xml;base64,{data}' alt='sofIA' style='width:58mm;height:auto'></div>")
+
+
 def _document_html(markdown_text: str, title: str, root: Path, inline_images: bool = False) -> str:
-    body = _md_to_html(markdown_text)
+    body = _md_to_html(markdown_text) + _signature_html()
     if inline_images:
         body = _inline_images(body, root)
     head_title = html_lib.escape(title or "Documento")
@@ -544,4 +555,16 @@ def _markdown_to_docx(markdown_text: str, title: str, path: Path, root: Path):
             _add_runs(doc.add_paragraph(style="Quote"), stripped.lstrip("> "))
         else:
             _add_runs(doc.add_paragraph(), stripped)
+    # La firma di sofIA in fondo, a destra (Word non legge gli SVG: la versione PNG).
+    import base64
+    import io
+
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm
+
+    from .firma import PNG_BASE64
+
+    sign = doc.add_paragraph()
+    sign.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    sign.add_run().add_picture(io.BytesIO(base64.b64decode(PNG_BASE64)), width=Cm(5.8))
     doc.save(str(path))
