@@ -832,7 +832,7 @@ function editorHandle(channel, fn) {
 
 editorHandle('editor:info', () => {
   const model = currentModel();
-  return { model, name: model ? path.basename(model) : '', look: readLook(model) };
+  return { model, name: model ? path.basename(model) : '', look: readLook(model), kiosk: KIOSK };
 });
 
 editorHandle('editor:read-model', () => {

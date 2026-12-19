@@ -213,6 +213,7 @@ $('btn-save').addEventListener('click', async () => {
 animate();
 try {
   const info = await window.editor.info();
+  if (info.kiosk) touchColorPicker();
   if (!info.model) {
     $('model-name').textContent = 'Nessun modello: scegline uno da Impostazioni… o trascina un .vrm sull\'avatar.';
   } else {
@@ -220,4 +221,76 @@ try {
   }
 } catch (e) {
   $('model-name').textContent = `Non riesco a caricare il modello: ${e.message}`;
+}
+
+// ------------------------------------------------------------------ chiosco: selettore di colore nella pagina
+
+// Sotto cage la finestra dei colori di GTK esce dallo schermo (e col dito è scomoda): nel chiosco un tocco su un
+// <input type=color> apre invece questo pannello, che cambia il valore del campo e manda l'evento «input».
+function touchColorPicker() {
+  const hexToHsl = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    if (!d) return [0, 0, Math.round(l * 100)];
+    const s = d / (1 - Math.abs(2 * l - 1));
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [Math.round((h * 60 + 360) % 360), Math.round(s * 100), Math.round(l * 100)];
+  };
+  const hslToHex = (h, s, l) => {
+    s /= 100; l /= 100;
+    const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+    return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  };
+  const PRESETS = [
+    '#1d1a22', '#4a2f22', '#8a5a33', '#e6c27a', '#f2f0ea', '#b9bcc6', '#7f8c8d', '#ffffff',
+    '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#16a085', '#2e86de', '#6c5ce7', '#8e44ad',
+    '#f19cbb', '#e0457b', '#2c3e50', '#ffe6d8', '#e7b896', '#8d5a3b', '#2e9e44', '#00cec9',
+  ];
+
+  document.addEventListener('click', (e) => {
+    const input = e.target.closest?.('input[type=color]');
+    if (!input) return;
+    e.preventDefault(); // niente finestra di GTK
+    open(input);
+  }, true);
+
+  function open(input) {
+    document.querySelector('.cpick')?.remove();
+    let [h, s, l] = hexToHsl(input.value || '#000000');
+    const box = Object.assign(document.createElement('div'), { className: 'cpick' });
+    box.innerHTML = `<div class="cpick-card">
+      <div class="cpick-top"><span class="cpick-prev"></span><button type="button" class="cpick-ok">Fatto</button></div>
+      <div class="cpick-grid"></div>
+      <label>Tinta <input type="range" class="cpick-h" min="0" max="359"></label>
+      <label>Intensità <input type="range" class="cpick-s" min="0" max="100"></label>
+      <label>Luce <input type="range" class="cpick-l" min="0" max="100"></label>
+    </div>`;
+    const q = (c) => box.querySelector(c);
+    const set = (hex, fromSliders) => {
+      if (!fromSliders) [h, s, l] = hexToHsl(hex);
+      input.value = hex;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      q('.cpick-prev').style.background = hex;
+      q('.cpick-h').value = h; q('.cpick-s').value = s; q('.cpick-l').value = l;
+      q('.cpick-s').style.background = `linear-gradient(90deg, ${hslToHex(h, 0, l)}, ${hslToHex(h, 100, l)})`;
+      q('.cpick-l').style.background = `linear-gradient(90deg, #000, ${hslToHex(h, s, 50)}, #fff)`;
+    };
+    for (const c of PRESETS) {
+      const dot = Object.assign(document.createElement('button'), { type: 'button' });
+      dot.style.background = c;
+      dot.onclick = () => set(c, false);
+      q('.cpick-grid').append(dot);
+    }
+    const slide = () => { h = +q('.cpick-h').value; s = +q('.cpick-s').value; l = +q('.cpick-l').value; set(hslToHex(h, s, l), true); };
+    for (const c of ['.cpick-h', '.cpick-s', '.cpick-l']) q(c).addEventListener('input', slide);
+    q('.cpick-ok').onclick = () => { box.remove(); input.dispatchEvent(new Event('change', { bubbles: true })); };
+    box.addEventListener('pointerdown', (e) => { if (e.target === box) q('.cpick-ok').click(); });
+    document.body.append(box);
+    q('.cpick-prev').style.background = input.value;
+    q('.cpick-h').value = h; q('.cpick-s').value = s; q('.cpick-l').value = l;
+    q('.cpick-s').style.background = `linear-gradient(90deg, ${hslToHex(h, 0, l)}, ${hslToHex(h, 100, l)})`;
+    q('.cpick-l').style.background = `linear-gradient(90deg, #000, ${hslToHex(h, s, 50)}, #fff)`;
+  }
 }
