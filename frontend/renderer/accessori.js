@@ -1,4 +1,4 @@
-// Accessori del meteo e delle stagioni (chiosco): col freddo paraorecchie e sciarpa; col fresco la
+// Accessori del meteo e delle stagioni (chiosco): col freddo paraorecchie, sciarpa e muffole; col fresco la
 // sciarpa; in primavera un fiocco tra i capelli e un mazzolino di fiori in mano; col caldo e il sole cappello di
 // paglia e occhiali da sole. Sono attaccati alle ossa del modello come le orecchie di look.js (pensati nel mondo,
 // con il modello a riposo), tranne i fiori, che restano dritti nella mano sinistra (aggiornati a ogni fotogramma).
@@ -146,6 +146,20 @@ function strawHat(r) {
   return g;
 }
 
+/** Muffola tonda che copre il pugno chiuso, con il pollice a parte e il polsino. Assi come la mano a riposo:
+ *  X lungo le dita, Y il dorso, Z la larghezza delle nocche. Posizionata a ogni fotogramma (update). */
+function mittenFist() {
+  const g = new THREE.Group();
+  const wool = toon('#d6455a'), cream = toon('#f5ede2');
+  const fist = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), wool);
+  fist.scale.set(0.053, 0.042, 0.048);
+  const thumb = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), wool);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.024, 16), cream);
+  cuff.rotation.z = Math.PI / 2;
+  g.add(fist, thumb, cuff);
+  return { group: g, fist, thumb, cuff };
+}
+
 /** Il punto più avanti del viso all'altezza degli occhi (le palpebre), per appoggiarci gli occhiali. */
 function faceFront(vrm, x, y, gap, fallback) {
   const v = new THREE.Vector3();
@@ -211,6 +225,16 @@ export function createAccessories(vrm) {
     const nr = Math.max(0.05, half * 0.55);
     add('sciarpa', scarf(nr), chestBone, new THREE.Vector3(neck.x, neck.y - 0.01, neck.z + 0.005));
   }
+  // Muffole: seguono i pugni (le dita restano chiuse mentre le porta: app.js).
+  const mitts = ['left', 'right'].map((side) => {
+    const m = mittenFist();
+    m.group.visible = false;
+    m.side = side;
+    vrm.scene.parent?.add(m.group);
+    return m;
+  });
+  let mittK = 0;
+  const tmp = new THREE.Vector3(), acc = new THREE.Vector3(), q = new THREE.Quaternion();
   // Fiori: non attaccati, li tiene la mano sinistra (update).
   const flowers = bouquet();
   flowers.visible = false;
@@ -233,6 +257,40 @@ export function createAccessories(vrm) {
           o.scale.copy(o.userData.base).multiplyScalar(Math.max(0.0001, pop));
         }
       }
+      mittK += ((wanted.has('muffole') ? 1 : 0) - mittK) * k;
+      for (const m of mitts) {
+        m.group.visible = mittK > 0.01;
+        if (!m.group.visible) continue;
+        const hand = norm(`${m.side}Hand`);
+        if (!hand) { m.group.visible = false; continue; }
+        // Centro del pugno: tra polso, nocche e dita piegate.
+        acc.set(0, 0, 0);
+        let n = 0;
+        for (const b of ['Hand', 'IndexProximal', 'LittleProximal', 'MiddleIntermediate', 'MiddleDistal']) {
+          const o = norm(m.side + b);
+          if (o) { acc.add(o.getWorldPosition(tmp)); n++; }
+        }
+        acc.multiplyScalar(1 / n);
+        hand.getWorldQuaternion(q);
+        m.group.position.copy(acc);
+        m.group.quaternion.copy(q);
+        m.group.scale.setScalar(Math.max(0.0001, mittK * (1 + 0.25 * Math.sin(Math.PI * mittK))));
+        // Polsino al polso, pollice sulla punta del pollice (in coordinate del gruppo).
+        const wrist = hand.getWorldPosition(tmp);
+        m.cuff.position.copy(m.group.worldToLocal(wrist.clone()));
+        // Il pollice vero tutto dentro: dal suo ultimo snodo fin oltre la punta, nella sua direzione.
+        const t1 = norm(`${m.side}ThumbProximal`), t2 = norm(`${m.side}ThumbDistal`);
+        if (t1 && t2) {
+          const a = m.group.worldToLocal(t1.getWorldPosition(tmp).clone());
+          const b = m.group.worldToLocal(t2.getWorldPosition(tmp).clone());
+          const tip = b.clone().addScaledVector(b.clone().sub(a), 0.6);
+          const dir = tip.clone().sub(a);
+          const half = dir.length() / 2;
+          m.thumb.position.copy(a).add(tip).multiplyScalar(0.5);   // un lobo dalla base alla punta
+          m.thumb.scale.set(half + 0.012, 0.019, 0.019);
+          if (half > 1e-4) m.thumb.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.normalize());
+        }
+      }
       flowers.userData.k += ((wanted.has('fiori') ? 1 : 0) - flowers.userData.k) * k;
       flowers.visible = flowers.userData.k > 0.01;
       if (flowers.visible) {
@@ -248,6 +306,7 @@ export function createAccessories(vrm) {
         o.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); });
       }
       flowers.removeFromParent();
+      for (const m of mitts) m.group.removeFromParent();
     },
   };
 }

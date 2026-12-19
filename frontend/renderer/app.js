@@ -200,7 +200,7 @@ function wardrobe(awake) {
   const d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate();
   const spring = md >= 320 && md <= 620;
   const t = w.temp;
-  if (t <= 8) return ['paraorecchie', 'sciarpa'];
+  if (t <= 8) return ['paraorecchie', 'sciarpa', 'muffole'];
   if (t <= 14) return spring ? ['sciarpa', 'fiocco'] : ['sciarpa'];
   if (t >= 26 && w.isDay && (w.kind === 'sereno' || w.kind === 'poco')) return awake ? ['paglia', 'occhiali'] : [];
   if (spring) return awake && w.kind !== 'pioggia' && w.kind !== 'temporale' ? ['fiocco', 'fiori'] : ['fiocco'];
@@ -671,6 +671,7 @@ const SEGMENTS = [['Proximal', 0.8], ['Intermediate', 1], ['Distal', 0.7]];
 
 const X_AXIS = new THREE.Vector3(1, 0, 0), rollQ = new THREE.Quaternion();
 function applyArm(side, p, f, t) {
+  if (accessories?.has('muffole')) p = { ...p, curl: Math.max(p.curl, 1.45), point: 0 };   // con le muffole: pugno chiuso
   const L = side === 'L', m = L ? 1 : -1;      // m: specchia il lato destro
   const upper = bone(L ? 'leftUpperArm' : 'rightUpperArm');
   const lower = bone(L ? 'leftLowerArm' : 'rightLowerArm');
