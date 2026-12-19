@@ -595,6 +595,7 @@ function animate() {
     // Braccia: lungo i fianchi a riposo (i modelli partono in T-pose), gesti mentre parla.
     const f = axisFlip;
     updateDance(dt, t);
+    document.body.classList.toggle('ballando', dance.weight > 0.3);  // il fumetto coprirebbe le mani alzate
     updateNap(dt);
     activity.update(dt, state, nap.waking < 0 && !nap.asleep, mo);
     updateSit(dt);
