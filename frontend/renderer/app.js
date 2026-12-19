@@ -1031,7 +1031,12 @@ $('btn-no').onclick = () => { send({ type: 'confirm_reply', id: confirmId, ok: f
 let drag = null;
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return;
-  if (kiosk) { onAvatarClick(); return; } // a tutto schermo non si trascina: un tocco è un tocco
+  if (kiosk) { // a tutto schermo non si trascina: un tocco è un tocco
+    // Col dito non c'è il tasto destro: toccare lei la fa ascoltare, toccare lo sfondo apre il menu.
+    if (touchesAvatar(e)) onAvatarClick();
+    else { clearTimeout(clickTimer); window.sofia.contextMenu(); }
+    return;
+  }
   drag = { x: e.screenX, y: e.screenY, moved: false };
 });
 window.addEventListener('mousemove', (e) => {
@@ -1093,7 +1098,28 @@ function onAvatarClick() {
     else if (state === 'idle') send({ type: 'wake' });
   }, 250);
 }
-canvas.addEventListener('dblclick', () => { clearTimeout(clickTimer); openTextInput(); });
+canvas.addEventListener('dblclick', (e) => {
+  if (kiosk && !touchesAvatar(e)) return; // doppio tocco sullo sfondo: il menu è già aperto
+  clearTimeout(clickTimer);
+  openTextInput();
+});
+
+// C'è sofIA sotto il dito? Guarda la trasparenza della scena in un quadratino attorno al tocco
+// (un dito è meno preciso del mouse: toccarle i capelli o il bordo del vestito conta).
+function touchesAvatar(e) {
+  const r = canvas.getBoundingClientRect();
+  const sx = canvas.width / r.width, sy = canvas.height / r.height;
+  const half = Math.round(12 * sx);
+  const cx = Math.floor((e.clientX - r.left) * sx), cy = Math.floor((r.bottom - e.clientY) * sy);
+  const x0 = Math.max(0, cx - half), y0 = Math.max(0, cy - half);
+  const w = Math.min(canvas.width, cx + half) - x0, h = Math.min(canvas.height, cy + half) - y0;
+  if (w <= 0 || h <= 0) return false;
+  const gl = renderer.getContext();
+  const px = new Uint8Array(w * h * 4);
+  gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  for (let i = 3; i < px.length; i += 4) if (px[i] >= 20) return true;
+  return false;
+}
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); window.sofia.contextMenu(); });
 
 function openTextInput() {
@@ -1111,6 +1137,14 @@ $('text-form').addEventListener('submit', (e) => {
 $('text-input').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('text-form').classList.add('hidden');
 });
+// Chiosco: niente Esc, si chiude con ⌄ della tastiera a schermo o toccando altrove (il campo perde il fuoco;
+// i tasti della tastiera a schermo non glielo tolgono).
+if (cfg.kiosk) {
+  $('text-input').placeholder = 'Scrivimi qualcosa…';
+  $('text-input').addEventListener('blur', () => {
+    setTimeout(() => { if (document.activeElement !== $('text-input')) $('text-form').classList.add('hidden'); }, 0);
+  });
+}
 
 window.sofia.onTray((action) => {
   if (action === 'wake') send({ type: 'wake' });
