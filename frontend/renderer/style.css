@@ -155,7 +155,10 @@ body.kiosk[data-sfondo="circuito"] { background-image: url('sfondi/circuito.svg'
 #neve.hidden { display: none; }
 body.kiosk #scene { cursor: default; }
 body.kiosk #resize-grip { display: none; }
-body.kiosk #bubble { font-size: 20px; left: 8%; right: 8%; max-height: 30%; }
+body.kiosk #bubble { font-size: 20px; left: 8%; right: 8%; top: auto; bottom: 64px; max-height: 32%; }
+/* In basso la punta guarda in su, verso di lei. */
+body.kiosk #bubble::after { bottom: auto; top: -9px; border: 9px solid transparent; border-top: 0;
+  border-bottom-color: rgba(255, 255, 255, 0.93); }
 body.kiosk #user-line { font-size: 15px; }
 body.kiosk #confirm button { font-size: 20px; padding: 10px 34px; border-radius: 14px; }
 body.kiosk #status { font-size: 14px; bottom: 14px; }
