@@ -419,8 +419,64 @@ export function initKiosk({ send, fit }) {
     autoClose(box, () => { if (box.isConnected && !box.classList.contains('closing')) close(); }, 90000);
   });
 
+  // ------------------------------------------------------------ documento pronto
+  // Un file creato da sofIA (in ~/Documenti): una scheda a sinistra con il codice QR per scaricarlo sul telefono
+  // (main.js apre per 15 minuti una paginetta sulla rete di casa). Più file (es. .pptx e .pdf): uno per volta.
+  const ICON = { pdf: '📕', docx: '📘', xlsx: '📗', csv: '📗', pptx: '📙', html: '🌐', ics: '📅' };
+  let docBox = null;
+  async function showDocument(msg) {
+    const files = (msg.files || []).filter(Boolean);
+    if (!files.length) return;
+    docBox?.remove();
+    const box = el('div', 'kmenu kdoc');
+    docBox = box;
+    const card = el('div', 'kmenu-card kdoc-card');
+    const close = () => {
+      if (!box.isConnected || box.classList.contains('closing')) return;
+      box.classList.add('closing');
+      setTimeout(() => box.remove(), 200);
+      if (docBox === box) { docBox = null; window.sofia.docQrStop?.(); }
+    };
+    box.addEventListener('pointerdown', (e) => { if (e.target === box) { e.preventDefault(); close(); } });
+    const title = el('div', 'kabout-title', 'Ecco il file!');
+    const name = el('div', 'kdoc-name');
+    const qr = el('div', 'kdoc-qr', 'Preparo il codice…');
+    const hint = el('p', 'kdoc-hint', 'Inquadralo col telefono per scaricarlo (vale 15 minuti, sulla rete di casa).');
+    const tabs = el('div', 'kdoc-tabs');
+    const ok = el('button', 'kabout-ok', 'Chiudi');
+    ok.onclick = close;
+    const pick = async (file) => {
+      const base = file.split(/[\/]/).pop();
+      const ext = base.split('.').pop().toLowerCase();
+      name.textContent = `${ICON[ext] || '📄'} ${base}`;
+      for (const b of tabs.children) b.classList.toggle('on', b.dataset.file === file);
+      qr.textContent = 'Preparo il codice…';
+      try {
+        const r = await window.sofia.docQr(file);
+        if (docBox !== box) return;
+        qr.innerHTML = r.qr; // SVG generato da main.js (libreria qrcode), non testo esterno
+      } catch (e) {
+        qr.textContent = /rete/.test(e.message) ? 'Il chiosco non è collegato alla rete di casa.' : 'Non riesco a preparare il codice.';
+      }
+    };
+    if (files.length > 1) {
+      for (const f of files) {
+        const b = el('button', '', f.split('.').pop().toUpperCase());
+        b.dataset.file = f;
+        b.onclick = () => pick(f);
+        tabs.append(b);
+      }
+    }
+    card.append(title, name, qr, hint, tabs, ok);
+    box.append(card);
+    document.body.append(box);
+    autoClose(box, close, 180000);
+    pick(files[files.length > 1 && files.some((f) => f.endsWith('.pdf')) ? files.findIndex((f) => f.endsWith('.pdf')) : 0]);
+  }
+
   return {
     boot,
+    document: showDocument,
     openMenu,
     closeMenu,
     setBackground,

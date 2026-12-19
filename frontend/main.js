@@ -1032,6 +1032,15 @@ ipcMain.on('ignore-mouse', (e, ignore) => {
 });
 
 ipcMain.on('context-menu', (e) => { if (fromAvatar(e)) buildMenu().popup({ window: win }); });
+// Chiosco: un documento creato da sofIA (sempre in ~/Documenti) da scaricare sul telefono col codice QR.
+ipcMain.handle('doc-qr', async (e, file) => {
+  if (!fromAvatar(e) || !KIOSK) throw new Error('non consentito');
+  const docs = fs.realpathSync(path.join(os.homedir(), 'Documenti'));
+  const real = fs.realpathSync(String(file));
+  if (!real.startsWith(docs + path.sep) || !fs.statSync(real).isFile()) throw new Error('file non consentito');
+  return telefono.offerFile(real);
+});
+ipcMain.on('doc-qr-stop', (e) => { if (fromAvatar(e)) telefono.stopOffer(); });
 ipcMain.handle('kiosk-menu', (e) => (fromAvatar(e) && KIOSK ? kioskMenuData() : []));
 ipcMain.on('kiosk-menu-click', (e, id) => {
   const item = fromAvatar(e) && KIOSK && kioskMenuClicks.get(String(id));

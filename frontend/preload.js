@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('sofia', {
   contextMenu: () => ipcRenderer.send('context-menu'),
   kioskMenu: () => ipcRenderer.invoke('kiosk-menu'),
   kioskMenuClick: (id) => ipcRenderer.send('kiosk-menu-click', id),
+  docQr: (file) => ipcRenderer.invoke('doc-qr', file),
+  docQrStop: () => ipcRenderer.send('doc-qr-stop'),
   onKioskAbout: (cb) => ipcRenderer.on('kiosk-about', (_e, info) => cb(info)),
   focusInput: () => ipcRenderer.send('focus-input'),
   onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),

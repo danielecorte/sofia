@@ -57,6 +57,8 @@ class Workspace:
 
     def set(self, path: str) -> Path:
         """Cartella o singolo file trascinato. Restituisce la cartella o il file attivo."""
+        if getattr(self, "fixed", False):
+            raise WorkspaceError("qui la cartella di lavoro è fissa")
         p = Path(path).expanduser().resolve()
         if p.is_file():
             self.root, self.file, self.created = p.parent, p, set()
@@ -69,6 +71,12 @@ class Workspace:
         self.root, self.file, self.created = p, None, set()
         self._save()
         return p
+
+    def use_fixed(self, path: Path) -> None:
+        """Chiosco: una cartella fissa, sempre quella (non si sceglie e non si ricorda)."""
+        path.mkdir(parents=True, exist_ok=True)
+        self.root, self.file, self.created = path.resolve(), None, set()
+        self.fixed = True
 
     def _save(self):
         state = {"path": str(self.root)}
@@ -265,6 +273,46 @@ class Workspace:
             made.append(self._rel(pdf))
         note = f" Versione precedente in {saved}." if saved else ""
         return f"Presentazione creata ({len(slides) + 1} slide): {', '.join(made)}.{note}"
+
+
+    def create_spreadsheet(self, path: str, sheets: list[dict]) -> str:
+        """Foglio di calcolo: .xlsx (Excel, con più fogli, intestazione in grassetto e formule «=…») o .csv."""
+        p = self.resolve(path)
+        if p.suffix.lower() not in (".xlsx", ".csv"):
+            p = p.with_suffix(".xlsx")
+        p = self._writable(self._rel(p))
+        if not sheets:
+            raise WorkspaceError("serve almeno un foglio con delle righe")
+        saved = self._backup(p)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if p.suffix.lower() == ".csv":
+            import csv
+
+            with p.open("w", newline="", encoding="utf-8-sig") as f:  # con BOM: Excel lo apre con gli accenti giusti
+                csv.writer(f, delimiter=";").writerows(sheets[0].get("rows") or [])
+        else:
+            from openpyxl import Workbook
+            from openpyxl.styles import Font, PatternFill
+            from openpyxl.utils import get_column_letter
+
+            wb = Workbook()
+            wb.remove(wb.active)
+            for i, sh in enumerate(sheets):
+                ws = wb.create_sheet(re.sub(r"[\[\]:*?/\\]", " ", str(sh.get("name") or f"Foglio{i + 1}"))[:31])
+                rows = sh.get("rows") or []
+                for row in rows:
+                    ws.append([c if isinstance(c, (int, float)) or c is None else str(c) for c in row])
+                if rows and sh.get("header", True):
+                    for c in ws[1]:
+                        c.font = Font(bold=True)
+                        c.fill = PatternFill("solid", fgColor="F3E6F0")
+                    ws.freeze_panes = "A2"
+                for col in range(1, (max((len(r) for r in rows), default=0)) + 1):
+                    width = max((len(str(r[col - 1])) for r in rows if len(r) >= col and r[col - 1] is not None), default=8)
+                    ws.column_dimensions[get_column_letter(col)].width = min(60, max(8, width + 2))
+            wb.save(p)
+        note = f" Versione precedente in {saved}." if saved else ""
+        return f"Foglio di calcolo creato: {self._rel(p)}.{note}"
 
 
 # ================================================================ HTML / PDF

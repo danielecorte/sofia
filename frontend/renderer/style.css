@@ -563,3 +563,32 @@ body.matrix #orologio, body.matrix #meteo, body.matrix #mic-btn, body.matrix #st
 .kabout-buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .kmenu .kabout-buttons button { text-align: center; }
 .kmenu .kabout-ok { background: linear-gradient(120deg, #e0457b, #b45ad2); color: #fff; border-color: transparent; }
+
+/* Chiosco: documento pronto, con il codice QR per il telefono (a sinistra, lei resta visibile). */
+.kdoc { background: rgba(30, 10, 40, 0.12); }
+.kdoc-card { left: 18px; width: 320px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.kdoc-name { font-weight: 700; font-size: 17px; color: #3a1d4a; text-align: center; word-break: break-all; }
+.kdoc-qr { background: #fff; border-radius: 14px; padding: 10px; aspect-ratio: 1; display: flex; align-items: center;
+  justify-content: center; color: #6b5d66; font-size: 15px; text-align: center; }
+.kdoc-qr svg { width: 100%; height: 100%; }
+.kdoc-hint { margin: 0; font-size: 14px; color: #4a3a55; text-align: center; }
+.kdoc-tabs { display: flex; gap: 8px; justify-content: center; }
+.kdoc-tabs:empty { display: none; }
+.kmenu .kdoc-tabs button { min-height: 40px; padding: 4px 16px; text-align: center; }
+.kmenu .kdoc-tabs button.on { background: rgba(226, 201, 240, 0.9); font-weight: 700; }
+.kmenu .kdoc-card .kabout-ok { text-align: center; }
+
+/* Nuvoletta mentre cerca su internet (renderer/lavagna.js) */
+#cerca { position: fixed; z-index: 3; pointer-events: none; display: flex; align-items: center; gap: 10px;
+  max-width: 300px; padding: 10px 16px; border-radius: 22px; background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 6px 22px rgba(60, 20, 80, 0.22); backdrop-filter: blur(8px); color: #3a1d4a;
+  transition: opacity 0.35s, transform 0.35s; }
+#cerca.hidden { opacity: 0; transform: translateY(8px) scale(0.9); }
+#cerca::before, #cerca::after { content: ''; position: absolute; border-radius: 50%; background: rgba(255, 255, 255, 0.82); }
+#cerca::before { width: 16px; height: 16px; left: -6px; bottom: -14px; }
+#cerca::after { width: 9px; height: 9px; left: -18px; bottom: -26px; }
+.cerca-lente { font-size: 30px; animation: cerca-lente 1.6s ease-in-out infinite; }
+@keyframes cerca-lente { 0%, 100% { transform: translate(0, 0) rotate(-10deg); } 25% { transform: translate(5px, -4px) rotate(5deg); }
+  50% { transform: translate(0, -7px) rotate(12deg); } 75% { transform: translate(-5px, -3px) rotate(0deg); } }
+.cerca-testo { display: flex; flex-direction: column; font-size: 14px; line-height: 1.3; }
+.cerca-testo span { color: #6b4a7a; font-style: italic; word-break: break-word; }

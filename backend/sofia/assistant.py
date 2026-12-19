@@ -365,8 +365,7 @@ class Assistant:
                    "name": target.name if target else "", "is_file": ws.file is not None})
 
     def _set_workspace(self, path: str):
-        if "ws_list_files" not in self.toolbox.tools:  # chiosco: niente cartella di lavoro
-            self.send({"type": "error", "message": "Qui non lavoro sui file."})
+        if self.toolbox.kiosk:  # chiosco: la cartella di lavoro è fissa
             return
         try:
             root = self.toolbox.workspace.set(path)
@@ -458,6 +457,10 @@ class Assistant:
             nonlocal tools_used
             tools_used += 1
             self.send({"type": "tool", "name": name})
+
+        # Mentre il modello scrive la chiamata (un documento può richiedere decine di secondi): lo schermo ci fa
+        # vedere sofIA che cerca o che scrive alla lavagna.
+        self.brain.on_activity = lambda name, partial: self.send({"type": "activity", "name": name, "text": partial})
 
         try:
             self.brain.reply(

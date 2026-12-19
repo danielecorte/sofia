@@ -84,6 +84,10 @@ def _run(cmd: list[str] | str, shell=False, timeout=15) -> subprocess.CompletedP
 
 _pending_power: threading.Timer | None = None
 
+# Chiosco: la cartella di lavoro fissa (la stessa che main.js usa per i codici QR).
+KIOSK_DOCS = Path.home() / "Documenti"
+
+
 POWER_COMMANDS = {
     "linux": {
         "spegni": ["systemctl", "poweroff"],
@@ -443,9 +447,11 @@ class ToolBox:
         if t.get("weather", True):
             self._add_weather_tools()
 
-        # Chiosco: niente cartella di lavoro (non c'è modo di sceglierla, e i comandi girano con l'utente che
-        # possiede anche la password delle Impostazioni).
-        if t.get("workspace", True) and not self.kiosk:
+        # Chiosco: cartella di lavoro fissa (Documenti) e niente comandi, che girerebbero con l'utente che
+        # possiede anche la password delle Impostazioni.
+        if t.get("workspace", True):
+            if self.kiosk:
+                self.workspace.use_fixed(KIOSK_DOCS)
             self._add_workspace_tools()
 
         # Claude cerca sul web dai server di Anthropic; gli altri cervelli con questi strumenti.
@@ -690,7 +696,7 @@ class ToolBox:
             "Crea o sovrascrive un file di testo (codice, testi, dati) nella cartella di lavoro. "
             "Le cartelle intermedie vengono create; la versione precedente finisce in .sofia-backup.",
             _obj({"path": S, "content": S}, ["path", "content"]),
-            lambda path, content: ws.write_file(path, content),
+            lambda path, content: self._share(ws.write_file(path, content), ws, path),
         ))
         self._add(Tool(
             "ws_edit_file",
@@ -711,14 +717,15 @@ class ToolBox:
             _obj({"path": S}, ["path"]),
             lambda path: ws.make_folder(path),
         ))
-        self._add(Tool(
-            "ws_run_command",
-            f"Esegue un comando ({'cmd.exe' if IS_WIN else 'bash'}) dentro la cartella di lavoro, ad esempio per "
-            "eseguire o testare un programma che hai scritto. Restituisce l'output. L'utente deve confermare.",
-            _obj({"command": S, "timeout_s": {"type": "integer", "description": "Default 120, max 600"}}, ["command"]),
-            lambda command, timeout_s=120: ws.run_command(command, timeout_s),
-            confirm=lambda a: f"Vuoi che esegua nella cartella di lavoro il comando: {a['command']}",
-        ))
+        if not self.kiosk:
+            self._add(Tool(
+                "ws_run_command",
+                f"Esegue un comando ({'cmd.exe' if IS_WIN else 'bash'}) dentro la cartella di lavoro, ad esempio per "
+                "eseguire o testare un programma che hai scritto. Restituisce l'output. L'utente deve confermare.",
+                _obj({"command": S, "timeout_s": {"type": "integer", "description": "Default 120, max 600"}}, ["command"]),
+                lambda command, timeout_s=120: ws.run_command(command, timeout_s),
+                confirm=lambda a: f"Vuoi che esegua nella cartella di lavoro il comando: {a['command']}",
+            ))
         self._add(Tool(
             "create_document",
             "Crea un documento impaginato a partire da testo Markdown (titoli, elenchi, tabelle, codice, immagini "
@@ -747,12 +754,41 @@ class ToolBox:
             lambda path, title, slides, subtitle="", theme="chiaro", also_pdf=False: self._share(ws.create_presentation(
                 path, title, slides, subtitle, theme, also_pdf, self.render_pdf), ws, path, also_pdf),
         ))
+        self._add(Tool(
+            "create_spreadsheet",
+            "Crea un foglio di calcolo: .xlsx (Excel, uno o più fogli; la prima riga è l'intestazione, in grassetto; "
+            "le celle che iniziano con = sono formule, es. =SOMMA(B2:B9) va scritta in inglese: =SUM(B2:B9)) "
+            "oppure .csv (solo il primo foglio). Numeri come numeri, non come testo.",
+            _obj({
+                "path": {**S, "description": "es. spese/viaggio.xlsx"},
+                "sheets": {"type": "array", "items": {"type": "object", "properties": {
+                    "name": S,
+                    "rows": {"type": "array", "items": {"type": "array", "items": {}}},
+                    "header": {"type": "boolean", "description": "Prima riga come intestazione (default true)"},
+                }, "required": ["rows"]}},
+            }, ["path", "sheets"]),
+            lambda path, sheets: self._share(ws.create_spreadsheet(path, sheets), ws, path),
+        ))
 
     def _add(self, tool: Tool):
         self.tools[tool.name] = tool
 
     def _share(self, result: str, ws: Workspace, path: str, also_pdf: bool = False) -> str:
-        """I documenti creati da sofIA si condividono con le altre sofIA della rete (se è attiva)."""
+        """I documenti creati da sofIA si condividono con le altre sofIA della rete (se è attiva); nel chiosco
+        compaiono anche sullo schermo, con il codice QR per scaricarli sul telefono."""
+        if self.kiosk:
+            try:
+                p = ws.resolve(path)
+                files = [f for f in [p] + ([p.with_suffix(".pdf")] if also_pdf else []) if f.is_file()]
+                if not files and p.with_suffix(".xlsx").is_file():
+                    files = [p.with_suffix(".xlsx")]
+                if not files and p.with_suffix(".pptx").is_file():
+                    files = [p.with_suffix(".pptx")]
+                if files:
+                    self.ui({"type": "document", "files": [str(f) for f in files]})
+                    result += " È sullo schermo con un codice QR per scaricarlo sul telefono."
+            except Exception as e:  # noqa: BLE001
+                print(f"[tools] documento sullo schermo: {e}")
         if self.network:
             try:
                 p = ws.resolve(path)

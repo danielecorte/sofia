@@ -5,6 +5,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { animateExtras, applyLook, applyLookLive, findParts, headTop, normalizeLook } from './look.js';
 import { initKiosk } from './kiosk.js';
 import { createRetarget } from './mocap.js';
+import { createActivity } from './lavagna.js';
 import ALZARSI from './mocap/alzarsi.js';
 import STIRACCHIARSI from './mocap/stiracchiarsi.js';
 
@@ -214,7 +215,9 @@ function nextGesture() {
 
 function updateGesture(dt) {
   const talking = state === 'speaking';
-  if (talking) {
+  if (activity.kind() === 'search') {  // cerca su internet: la posa pensierosa, anche se ha già detto qualcosa
+    if (gesture.goal !== THINK) { gesture.goal = THINK; gesture.omega = 4.5; gesture.leanGoal = -0.6; }
+  } else if (talking) {
     gesture.timer -= dt;
     if (gesture.timer <= 0) nextGesture();
   } else if (state === 'thinking') {
@@ -431,6 +434,9 @@ if (zzz) {
   zzz.innerHTML = '<span>Z</span><span>z</span><span>z</span>';
   document.body.append(zzz);
 }
+// Mentre cerca su internet (nuvoletta con la lente) o scrive un file (alla lavagna): renderer/lavagna.js.
+const activity = createActivity({ scene, camera, canvas, bone });
+
 function placeZzz() {
   if (!zzz) return;
   const on = nap.asleep && nap.shownAt > 0;
@@ -583,6 +589,7 @@ function animate() {
     const f = axisFlip;
     updateDance(dt, t);
     updateNap(dt);
+    activity.update(dt, state, nap.waking < 0 && !nap.asleep, mo);
     updateSit(dt);
     updateGesture(dt);
     mo.retarget?.reset();
@@ -631,7 +638,9 @@ function animate() {
       const head3 = bone('head').getWorldPosition(new THREE.Vector3());
       const goal = new THREE.Vector3(head3.x + Math.sin(t * 0.31) * 0.9, head3.y - 0.7, camera.position.z);
       lookTarget.position.lerp(goal, 0.02);
-    } else if (state === 'thinking') {
+    } else if (activity.isWriting()) {
+      lookTarget.position.lerp(activity.boardPos(), 0.08);  // guarda quello che scrive
+    } else if (state === 'thinking' || activity.kind() === 'search') {
       const head3 = bone('head').getWorldPosition(new THREE.Vector3());
       const drift = Math.sin(t * 0.7) * 0.15;
       lookTarget.position.lerp(new THREE.Vector3(head3.x - 0.6 + drift, head3.y + 0.55, camera.position.z), 0.05);
@@ -987,6 +996,13 @@ function handleMessage(msg) {
       break;
     case 'tool':
       if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
+      break;
+    case 'activity':
+      if (cfg.kiosk) activity.set(msg.name, msg.text || ''); // sul PC la finestra è piccola: niente lavagna
+      break;
+    case 'document':
+      activity.end();
+      kiosk?.document(msg);
       break;
     case 'confirm':
       confirmId = msg.id;

@@ -104,4 +104,65 @@ async function start({ label, secret }, onValue, onClose) {
   return { url, qr };
 }
 
-module.exports = { start, stop };
+// ------------------------------------------------------------------ file da scaricare sul telefono
+// Un documento creato da sofIA: il QR porta a una paginetta con il pulsante per scaricarlo. Un file alla volta,
+// indirizzo con un codice a caso, valido 15 minuti (anche per più telefoni), poi il server si chiude.
+const fs = require('fs');
+const pathMod = require('path');
+const MIME = {
+  '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.ics': 'text/calendar; charset=utf-8', '.json': 'application/json',
+};
+let offer = null; // { server, timer }
+
+function stopOffer() {
+  if (!offer) return;
+  clearTimeout(offer.timer);
+  offer.server.close();
+  offer.server.closeAllConnections?.();
+  offer = null;
+}
+
+async function offerFile(file) {
+  stopOffer();
+  const host = lanAddress();
+  if (!host) throw new Error('Il chiosco non è collegato alla rete di casa.');
+  const token = crypto.randomBytes(16).toString('hex');
+  const name = pathMod.basename(file);
+  const ext = pathMod.extname(name).toLowerCase();
+  const server = http.createServer((req, res) => {
+    if (req.url === `/${token}`) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(page('', false, `<p style="font-size:19px;color:#2b2330;word-break:break-all"><b>${esc(name)}</b></p>
+<a href="/${token}/${encodeURIComponent(name)}" download style="display:block;text-align:center;text-decoration:none;
+font-weight:600;padding:14px;border-radius:10px;background:#e0457b;color:#fff">Scarica</a>
+<p>Il file arriva dal chiosco di sofIA, sulla rete di casa.</p>`));
+    }
+    if (req.url === `/${token}/${encodeURIComponent(name)}`) {
+      fs.stat(file, (err, st) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, {
+          'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        });
+        fs.createReadStream(file).pipe(res);
+      });
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(page('', false, '<p>Questo link non vale più. Chiedi di nuovo il file a sofIA.</p>'));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '0.0.0.0', resolve);
+  });
+  offer = { server, timer: setTimeout(stopOffer, 15 * 60 * 1000) };
+  const url = `http://${host}:${server.address().port}/${token}`;
+  const qr = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  return { url, qr, name };
+}
+
+module.exports = { start, stop, offerFile, stopOffer };

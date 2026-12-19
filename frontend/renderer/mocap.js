@@ -44,7 +44,8 @@ export function createRetarget(vrm) {
     const key = `${clip.fonte}|${name}`;
     if (!fix.has(key)) {
       const from = restDir.get(name), to = clip.rest[i];
-      fix.set(key, from && to ? new THREE.Quaternion().setFromUnitVectors(from, new THREE.Vector3(...to).normalize())
+      const ok = from && to && (to[0] || to[1] || to[2]); // direzione nulla: nessuna correzione
+      fix.set(key, ok ? new THREE.Quaternion().setFromUnitVectors(from, new THREE.Vector3(...to).normalize())
         : new THREE.Quaternion());
     }
     return fix.get(key);

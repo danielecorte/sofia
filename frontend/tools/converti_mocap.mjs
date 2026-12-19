@@ -40,7 +40,7 @@ const restDir = (joint, child) => {
   if (!child) return null;
   const v = new THREE.Vector3();
   for (let b = bones[child]; b && b !== bones[joint]; b = b.parent) v.add(b.position);
-  return v.normalize();
+  return v.lengthSq() > 1e-12 ? v.normalize() : null; // osso lungo zero (capita in alcuni BVH): nessuna direzione
 };
 const rest = MAP.map(([, j, c]) => restDir(j, c));
 
