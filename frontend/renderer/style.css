@@ -551,3 +551,15 @@ body.matrix #orologio, body.matrix #meteo, body.matrix #mic-btn, body.matrix #st
 .kmenu button:active { background: rgba(220, 194, 234, 0.85); transform: scale(0.96); }
 .kmenu-item.on { background: rgba(226, 201, 240, 0.85); font-weight: 600; }
 .kmenu-back { width: 100%; margin-bottom: 8px; background: transparent !important; font-weight: 600; }
+
+/* Chiosco: informazioni su sofIA (stessa scheda di vetro del menu). */
+.kabout-card { display: flex; flex-direction: column; gap: 10px; max-height: calc(100% - 40px); }
+.kabout-title { font-weight: 700; font-size: 15px; color: #6b4a7a; text-align: center; }
+.kabout-body { overflow-y: auto; min-height: 0; color: #2b2330; font-size: 16px; line-height: 1.45; padding: 0 6px; }
+.kabout-body h2 { margin: 0 0 6px; font-size: 24px; text-align: center; color: #3a1d4a; }
+.kabout-body p { margin: 6px 0; }
+.kabout-author { font-weight: 600; }
+.kabout-license { margin: 0; font: 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; user-select: text; }
+.kabout-buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.kmenu .kabout-buttons button { text-align: center; }
+.kmenu .kabout-ok { background: linear-gradient(120deg, #e0457b, #b45ad2); color: #fff; border-color: transparent; }

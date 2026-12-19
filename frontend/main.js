@@ -428,7 +428,14 @@ function kioskMenuTemplate() {
     { label: 'Ricarica avatar', click: () => win.webContents.reload() },
     { label: 'Personalizza avatar…', click: openEditor },
     { label: 'Impostazioni…', click: () => openSetup(false) },
-    { label: 'Informazioni su sofIA…', click: showAbout },
+    // Sotto cage il riquadro di GTK finisce in un angolo e la finestra della licenza non si chiuderebbe più:
+    // le informazioni le mostra la pagina (renderer/kiosk.js).
+    {
+      label: 'Informazioni su sofIA…',
+      click: () => win.webContents.send('kiosk-about', {
+        version: app.getVersion(), author: AUTHOR, releases: RELEASES_PAGE, license: licenseText(),
+      }),
+    },
   ];
 }
 

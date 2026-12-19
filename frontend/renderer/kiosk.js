@@ -370,6 +370,46 @@ export function initKiosk({ send, fit }) {
     show(items, null);
   }
 
+  // ------------------------------------------------------------ informazioni
+  // Stesso testo del riquadro del PC (main.js, showAbout), in una scheda di vetro; i termini si leggono qui dentro
+  // e «Novità e versioni» apre la pagina delle release nel pannello accanto a lei.
+  window.sofia.onKioskAbout?.((info) => {
+    closeMenu();
+    const box = el('div', 'kmenu kabout');
+    const card = el('div', 'kmenu-card kabout-card');
+    const r = document.getElementById('scene').getBoundingClientRect();
+    card.style.left = `${Math.max(12, r.left + r.width / 2 - 300)}px`;
+    card.style.width = `${Math.min(600, r.width - 24)}px`;
+    const close = () => { box.classList.add('closing'); setTimeout(() => box.remove(), 200); };
+    box.addEventListener('pointerdown', (e) => { if (e.target === box) { e.preventDefault(); close(); } });
+    const body = el('div', 'kabout-body');
+    const intro = [
+      el('h2', '', `sofIA ${info.version}`),
+      el('p', '', 'Assistente vocale con avatar 3D.'),
+      el('p', 'kabout-author', `Autore: ${info.author}`),
+      el('p', '', 'Rilasciata con licenza GNU GPL versione 3 o successiva: puoi usarla, studiarla, modificarla e '
+        + 'ridistribuirla, purché chi la ridistribuisce dia anche il codice sorgente con la stessa licenza. '
+        + "Non c'è alcuna garanzia."),
+    ];
+    body.append(...intro);
+    const buttons = el('div', 'kabout-buttons');
+    const terms = el('button', '', 'Termini di rilascio');
+    terms.onclick = () => {
+      const showing = body.classList.toggle('license');
+      body.replaceChildren(...(showing ? [el('pre', 'kabout-license', info.license)] : intro));
+      body.scrollTop = 0;
+      terms.textContent = showing ? '‹ Informazioni' : 'Termini di rilascio';
+    };
+    const news = el('button', '', 'Novità e versioni');
+    news.onclick = () => { close(); showPage(info.releases); };
+    const ok = el('button', 'kabout-ok', 'Chiudi');
+    ok.onclick = close;
+    buttons.append(terms, news, ok);
+    card.append(el('div', 'kabout-title', 'Informazioni su sofIA'), body, buttons);
+    box.append(card);
+    document.body.append(box);
+  });
+
   return {
     boot,
     openMenu,
