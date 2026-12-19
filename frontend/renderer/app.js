@@ -167,7 +167,8 @@ let axisFlip = 1;
 //   curl  = dita piegate                 wrist = polso piegato verso il palmo
 //   point = indice disteso (0 = segue le altre dita, 1 = dritto)
 //   roll  = braccio ruotato sul suo asse: con il braccio alzato il gomito si piega verso la testa invece che in avanti
-const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35, wrist: 0, point: 0, roll: 0 };
+//   hroll = mano ruotata sull'asse dell'avambraccio (pugno verticale, pollice in su, per l'ombrello)
+const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35, wrist: 0, point: 0, roll: 0, hroll: 0 };
 const pose = (p) => ({ ...REST, ...p });
 const GESTURES = [
   { w: 3, R: pose({ lift: 0.25, open: 0.05, bend: 1.25, twist: 0.45, curl: 0.2 }) },             // spiega con la destra
@@ -178,7 +179,7 @@ const GESTURES = [
   { w: 2, R: pose({ lift: 0.1, open: 0.02, bend: 0.8, twist: 0.3, curl: 0.3 }) },                // gesto piccolo
   { w: 2 },                                                                                       // pausa: braccia giù
 ];
-const KEYS = ['lift', 'open', 'bend', 'twist', 'curl', 'wrist', 'point', 'roll'];
+const KEYS = ['lift', 'open', 'bend', 'twist', 'curl', 'wrist', 'point', 'roll', 'hroll'];
 
 // Posa pensierosa: indice della destra appoggiato al mento, braccio sinistro piegato sotto il gomito destro.
 const THINK = {
@@ -207,7 +208,7 @@ function wardrobe(awake) {
 }
 
 // Con la pioggia (meteo disegnato) tiene l'ombrello con la destra, davanti al petto.
-const UMBRELLA = pose({ lift: 0.55, open: 0.2, bend: 1.55, twist: 0.3, curl: 1.45, wrist: 0.1 });   // pugno chiuso sull'asta
+const UMBRELLA = pose({ lift: 0.55, open: 0.2, bend: 1.55, twist: 0.3, curl: 1.45, wrist: 0.1, hroll: 0.75 });   // pugno chiuso e verticale sull'asta
 let umbrellaOn = false;
 
 // Molla critica per ogni valore: parte e si ferma con dolcezza, senza scatti né rimbalzi.
@@ -682,7 +683,7 @@ function applyArm(side, p, f, t) {
   }
   if (lower) lower.rotation.set(0, -m * (p.bend + active), 0);
   const hand = bone(L ? 'leftHand' : 'rightHand');
-  if (hand) hand.rotation.set(0, 0, -m * p.wrist * f);
+  if (hand) hand.rotation.set(m * p.hroll * f, 0, -m * p.wrist * f);
   for (const fi of FINGERS) {
     const extra = fi === 'Little' ? 1.25 : fi === 'Index' ? 0.8 * (1 - p.point) : 1;  // il mignolo si piega di più
     for (const [seg, k] of SEGMENTS) {
