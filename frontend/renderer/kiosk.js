@@ -325,6 +325,13 @@ export function initKiosk({ send, fit }) {
 
   // ------------------------------------------------------------ menu (toccando lo sfondo)
   // Il menu nativo sotto cage non compare: lo stesso menu (voci da main.js) disegnato qui, a pulsanti grandi.
+  // Menu e schede lasciati aperti si chiudono da soli dopo un po' senza tocchi.
+  function autoClose(box, close, ms = 45000) {
+    let t = setTimeout(close, ms);
+    box.addEventListener('pointerdown', () => { clearTimeout(t); t = setTimeout(close, ms); }, true);
+    new MutationObserver((_m, obs) => { if (!box.isConnected) { clearTimeout(t); obs.disconnect(); } })
+      .observe(document.body, { childList: true });
+  }
   let menuBox = null;
   function closeMenu() {
     const box = menuBox;
@@ -346,6 +353,7 @@ export function initKiosk({ send, fit }) {
     card.style.width = `${r.width - 24}px`;
     menuBox.append(card);
     document.body.append(menuBox);
+    autoClose(menuBox, () => { if (menuBox) closeMenu(); });
     const show = (list, title) => {
       card.replaceChildren();
       if (title) {
@@ -408,6 +416,7 @@ export function initKiosk({ send, fit }) {
     card.append(el('div', 'kabout-title', 'Informazioni su sofIA'), body, buttons);
     box.append(card);
     document.body.append(box);
+    autoClose(box, () => { if (box.isConnected && !box.classList.contains('closing')) close(); }, 90000);
   });
 
   return {

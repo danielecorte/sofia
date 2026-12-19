@@ -216,6 +216,8 @@ function closeWindow() {
 
 // ------------------------------------------------------------------ avvio
 
+window.chiudiDaSolo?.({ close: () => closeWindow() }); // chiosco: lasciato lì, si chiude senza salvare
+
 animate();
 try {
   const info = await window.editor.info();

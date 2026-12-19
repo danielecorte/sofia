@@ -71,3 +71,13 @@ body.tastiera-aperta .lock-card h1 { font-size: 18px; margin: 0; }
 body.tastiera-aperta .lock-card input { margin-top: 0; }
 body.tastiera-aperta .lock-card .status { margin: 0; }
 body.tastiera-aperta .lock-card .row { margin: 0; }
+
+/* Avviso di chiusura per inattività, ed errore all'apertura delle Impostazioni */
+.vetro-toast {
+  position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 200; padding: 10px 18px;
+  border-radius: 14px; background: rgba(43, 35, 48, 0.82); color: #fff; font-size: 15px; backdrop-filter: blur(10px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); animation: vetro-in 0.3s both; pointer-events: none;
+}
+#setup-error { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; }
+body:has(#setup-error) > header, body:has(#setup-error) > main, body:has(#setup-error) > footer { visibility: hidden; }
+#setup-error .lock-card p { margin: 8px 0 14px; word-break: break-word; }

@@ -572,7 +572,25 @@ function closeWindow() {
   setTimeout(() => window.close(), 220);
 }
 
+// Non riesce a leggere le impostazioni (es. sofIA si sta aggiornando): scheda con Riprova e Chiudi.
+function showStartError(e) {
+  const msg = String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  const box = document.createElement('div');
+  box.id = 'setup-error';
+  box.innerHTML = '<div class="lock-card"><div class="lock-icon">⚠️</div><h1>Non riesco ad aprire le Impostazioni</h1>'
+    + '<p class="hint"></p><div class="row"><button type="button" class="se-close">Chiudi</button>'
+    + '<span class="spacer"></span><button type="button" class="accent se-retry">Riprova</button></div></div>';
+  box.querySelector('.hint').textContent = /protette/.test(msg)
+    ? 'La password non è stata accettata.'
+    : `Forse sofIA si sta aggiornando: riprova fra qualche secondo. (${msg.slice(0, 160)})`;
+  box.querySelector('.se-close').onclick = () => closeWindow();
+  box.querySelector('.se-retry').onclick = () => location.reload();
+  document.body.append(box);
+}
+
 // ------------------------------------------------------------------ avvio
+
+window.chiudiDaSolo({ canClose: () => !running, close: () => closeWindow() });
 
 (async () => {
   try {
@@ -580,7 +598,7 @@ function closeWindow() {
     if (lock.locked) await unlock(lock.kiosk);
     info = await window.setup.info();
   } catch (e) {
-    document.body.textContent = `Impossibile avviare la configurazione: ${e.message}`;
+    showStartError(e);
     return;
   }
   // Chiosco (solo touch): tastiera a schermo, e le chiavi lunghe si possono mandare dal telefono.
