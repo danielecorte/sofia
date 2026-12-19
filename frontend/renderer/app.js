@@ -159,7 +159,8 @@ let axisFlip = 1;
 //   bend  = gomito piegato in avanti     twist = avambraccio verso il centro del corpo
 //   curl  = dita piegate                 wrist = polso piegato verso il palmo
 //   point = indice disteso (0 = segue le altre dita, 1 = dritto)
-const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35, wrist: 0, point: 0 };
+//   roll  = braccio ruotato sul suo asse: con il braccio alzato il gomito si piega verso la testa invece che in avanti
+const REST = { lift: 0.05, open: 0, bend: 0.3, twist: 0.1, curl: 0.35, wrist: 0, point: 0, roll: 0 };
 const pose = (p) => ({ ...REST, ...p });
 const GESTURES = [
   { w: 3, R: pose({ lift: 0.25, open: 0.05, bend: 1.25, twist: 0.45, curl: 0.2 }) },             // spiega con la destra
@@ -170,7 +171,7 @@ const GESTURES = [
   { w: 2, R: pose({ lift: 0.1, open: 0.02, bend: 0.8, twist: 0.3, curl: 0.3 }) },                // gesto piccolo
   { w: 2 },                                                                                       // pausa: braccia giù
 ];
-const KEYS = ['lift', 'open', 'bend', 'twist', 'curl', 'wrist', 'point'];
+const KEYS = ['lift', 'open', 'bend', 'twist', 'curl', 'wrist', 'point', 'roll'];
 
 // Posa pensierosa: indice della destra appoggiato al mento, braccio sinistro piegato sotto il gomito destro.
 const THINK = {
@@ -290,13 +291,13 @@ const DANCE_MOVES = [
     ];
   })() },
   { name: 'ymca', arms: (() => {
-    const Y = pose({ lift: 0.25, open: 2.8, bend: 0.1, twist: 0.1, curl: 0.1 });
-    const M = pose({ lift: 0.3, open: 2.45, bend: 2.3, twist: 0.25, curl: 0.2 });
-    const A = pose({ lift: 0.25, open: 2.9, bend: 0.5, twist: 0.7, curl: 0.1 });
-    const Chi = pose({ lift: 0.2, open: 2.6, bend: 1.0, twist: 0.5, curl: 0.1 });   // la C: un braccio curvo in alto
-    const Clo = pose({ lift: 0.2, open: 1.35, bend: 1.2, twist: 0.7, curl: 0.1 });  // e l'altro curvo in basso
+    const Y = pose({ lift: 0.15, open: 2.3, bend: 0.05, twist: 0, curl: 0.1 });               // braccia tese a V
+    const M = pose({ lift: 0.35, open: 2.2, bend: 2.0, twist: 0, roll: 1.25, curl: 0.2 });    // mani sulla testa, gomiti in fuori
+    const A = pose({ lift: 0.15, open: 2.55, bend: 0.75, twist: 0, roll: 1.5, curl: 0.1 });   // mani unite sopra la testa
+    const Chi = pose({ lift: 0.2, open: 2.3, bend: 1.1, twist: 0, roll: 1.4, curl: 0.1 });    // la C: un braccio ad arco sopra la testa
+    const Clo = pose({ lift: 0.3, open: 0.35, bend: 1.8, twist: 1.2, curl: 0.2 });            // e l'altro di traverso davanti
     return [{ L: Y, R: Y }, { L: Y, R: Y }, { L: M, R: M }, { L: M, R: M },
-            { L: Chi, R: Clo }, { L: Chi, R: Clo }, { L: A, R: A }, { L: A, R: A }];
+            { L: Clo, R: Chi }, { L: Clo, R: Chi }, { L: A, R: A }, { L: A, R: A }];
   })() },
 ];
 // Nomi delle mosse che si possono chiedere a voce (strumento dance del backend).
@@ -555,6 +556,7 @@ function applyDance(f) {
 const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
 const SEGMENTS = [['Proximal', 0.8], ['Intermediate', 1], ['Distal', 0.7]];
 
+const X_AXIS = new THREE.Vector3(1, 0, 0), rollQ = new THREE.Quaternion();
 function applyArm(side, p, f, t) {
   const L = side === 'L', m = L ? 1 : -1;      // m: specchia il lato destro
   const upper = bone(L ? 'leftUpperArm' : 'rightUpperArm');
@@ -562,7 +564,10 @@ function applyArm(side, p, f, t) {
   const sway = Math.sin(t * 1.1 + (L ? 0 : 1.3)) * 0.03;
   // Il colpo d'accento piega un po' di più il gomito che sta gesticolando.
   const active = p.bend > 0.6 ? beat.hand * 0.12 : 0;
-  if (upper) upper.rotation.set(-p.lift * f, -p.twist * m, m * (-1.2 + p.open + sway) * f);
+  if (upper) {
+    upper.rotation.set(-p.lift * f, -p.twist * m, m * (-1.2 + p.open + sway) * f);
+    if (Math.abs(p.roll) > 1e-3) upper.quaternion.multiply(rollQ.setFromAxisAngle(X_AXIS, -p.roll * f));
+  }
   if (lower) lower.rotation.set(0, -m * (p.bend + active), 0);
   const hand = bone(L ? 'leftHand' : 'rightHand');
   if (hand) hand.rotation.set(0, 0, -m * p.wrist * f);
