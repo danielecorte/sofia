@@ -6,6 +6,7 @@ import { animateExtras, applyLook, applyLookLive, findParts, headTop, normalizeL
 import { initKiosk } from './kiosk.js';
 import { createRetarget } from './mocap.js';
 import { createActivity } from './lavagna.js';
+import { createWake, BED } from './risveglio.js';
 import ALZARSI from './mocap/alzarsi.js';
 import STIRACCHIARSI from './mocap/stiracchiarsi.js';
 
@@ -41,7 +42,7 @@ scene.add(lookTarget);
 
 let vrm = null;
 const clock = new THREE.Clock();
-const frame = { centerY: 1, sitCenterY: 1, shown: null };
+const frame = { centerY: 1, sitCenterY: 1, dist: 3, shown: null };
 
 function frameCamera() {
   // Inquadra dalla testa ai fianchi, lasciando spazio sopra per il fumetto.
@@ -54,6 +55,7 @@ function frameCamera() {
   const dist = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   camera.position.set(0, centerY, dist);
   camera.lookAt(0, centerY, 0);
+  frame.dist = dist;
   // Seduta per terra l'inquadratura scende: i piedi restano appena sopra il bordo in basso.
   frame.centerY = centerY;
   frame.sitCenterY = Math.min(centerY, -0.24 + height / 2);
@@ -341,10 +343,12 @@ const sit = { on: false, target: 0, weight: 0, vel: 0, rock: 0, sigh: 0, sighAt:
 const SIT = { thigh: -2.6, knee: 2.05, foot: 0.55, lean: 0.12, rock: 0.13, rockSeconds: 2.6, drop: -0.05, turn: 0.55 };  // drop: altezza del bacino da terra, sopra le caviglie
 
 // ------------------------------------------------------------------ sonno e risveglio (solo chiosco)
-// All'accensione dorme distesa per terra, sul fianco, mentre il backend carica i modelli (la barra di caricamento è
-// in kiosk.js). Quando è pronto apre gli occhi, si alza da terra e si stiracchia sbadigliando. Distesa, alzarsi e
-// stiracchiarsi sono movimenti veri (motion capture del CMU, renderer/mocap/), adattati al modello da mocap.js.
-const nap = { asleep: !!cfg.kiosk, waking: -1, ready: false, shownAt: 0, eyes: 0, yawn: 0, low: 0 };
+// All'accensione è notte e dorme nel suo letto mentre il backend carica i modelli (la barra di caricamento è in
+// kiosk.js). Quando è pronto si fa l'alba: apre gli occhi, si alza, scende dal letto e si stiracchia sbadigliando,
+// mentre il buio schiarisce e si scopre lo sfondo; poi dà un calcio all'indietro al letto, che vola via in cielo
+// (letto, cielo e volo in risveglio.js). Distesa, alzarsi e stiracchiarsi sono movimenti veri (motion capture del
+// CMU, renderer/mocap/), adattati al modello da mocap.js.
+const nap = { asleep: !!cfg.kiosk, waking: -1, ready: false, shownAt: 0, eyes: 0, yawn: 0, bed: 0, wide: 0, stand: 0, kick: -1 };
 const mo = { retarget: null, clip: null, t: 0, weight: 0, yaw: 0, next: null, nextT: 0, nextWeight: 0 };
 const OPEN_EYES = 2.0;   // secondi a occhi aperti, ancora distesa, prima di alzarsi
 const CROSSFADE = 0.5;   // da «alzarsi» a «stiracchiarsi»
@@ -355,6 +359,10 @@ const FADE_OUT = 1.0;    // dal movimento registrato all'animazione di sempre
 const FLOOR_TURN = 0.6;
 const ROLL = [2.0, 3.6];
 const RISE = [4.8, 6.9];
+const OFF_BED = [4.0, 6.2];   // (tempi di «alzarsi») scende dal letto: il bacino torna all'altezza del pavimento
+const KICK = 0.9, KICK_HIT = 0.42, BACK_TO_FRAME = [2.5, 4.0];   // calcio e ritorno all'inquadratura di sempre
+const wake = cfg.kiosk ? createWake({ scene, camera, canvas }) : null;
+wake?.setNight(0);
 
 // Valore a fotogrammi chiave [[t, v], ...], con passaggi morbidi.
 function keyframes(t, keys) {
@@ -373,13 +381,15 @@ function keyframes(t, keys) {
 function updateNap(dt) {
   if (!ALZARSI || !mo.retarget) {
     if (nap.asleep && nap.ready && nap.shownAt) nap.asleep = false;  // senza movimenti: niente sonno
-    nap.eyes = nap.low = 0;
+    nap.eyes = nap.bed = nap.wide = 0;
+    if (!nap.asleep) { wake?.setNight(1); wake?.remove(); }
     return;
   }
   const up = mo.retarget.duration(ALZARSI), stretch = mo.retarget.duration(STIRACCHIARSI);
   const end = OPEN_EYES + up + stretch;
   if (nap.asleep) {
-    nap.eyes = 1; nap.yawn = 0; nap.low = 1;
+    nap.eyes = 1; nap.yawn = 0; nap.bed = 1; nap.wide = 1; nap.stand = 0;
+    wake?.setNight(0);
     mo.clip = ALZARSI; mo.t = 0; mo.weight = 1; mo.next = null; mo.yaw = 0;
     // Si sveglia quando il backend è pronto e lei si vede già da un paio di secondi.
     if (nap.ready && vrm && nap.shownAt && performance.now() - nap.shownAt > 2200) {
@@ -391,11 +401,25 @@ function updateNap(dt) {
   if (nap.waking < 0) return;
   let w = (nap.waking += dt);
   // La chiamano mentre si sveglia: niente sbadigli, il movimento sfuma subito.
-  if (state !== 'idle' && w < end) { nap.waking = w = end; mo.next = null; }
+  const kick0 = end + FADE_OUT, finish = kick0 + BACK_TO_FRAME[1] + 0.2;
+  if (state !== 'idle' && w < kick0 + KICK_HIT) {   // niente calcio: il letto sparisce e torna l'inquadratura di sempre
+    nap.waking = w = Math.max(w, kick0 + BACK_TO_FRAME[0]);
+    mo.next = null; mo.weight = 0;
+    wake?.remove();
+  }
   nap.eyes = keyframes(w, [[0.3, 1], [1.0, 0.5], [1.3, 0.95], [1.7, 0.35], [2.6, 0.15], [OPEN_EYES + up + 0.5, 0.1],
     [OPEN_EYES + up + 0.9, 0.85], [OPEN_EYES + up + 2.2, 0.85], [OPEN_EYES + up + 2.7, 0], [end + 1, 0]]);
   nap.yawn = keyframes(w - OPEN_EYES - up, [[0.5, 0], [1.0, 1], [2.1, 1], [2.6, 0]]);
-  nap.low = keyframes(w, [[OPEN_EYES + RISE[0], 1], [OPEN_EYES + RISE[1] + 0.3, 0]]);  // l'inquadratura risale con lei
+  nap.bed = keyframes(w - OPEN_EYES, [[OFF_BED[0], 1], [OFF_BED[1], 0]]);
+  nap.stand = keyframes(w - OPEN_EYES, [[RISE[0] - 0.6, 0], [RISE[1] + 0.3, 1]]);  // l'inquadratura si allarga con lei in piedi
+  nap.wide = keyframes(w - kick0, [[BACK_TO_FRAME[0], 1], [BACK_TO_FRAME[1], 0]]);
+  wake?.setNight(keyframes(w, [[0.4, 0], [OPEN_EYES + RISE[1], 1]]));   // l'alba
+  nap.kick = w >= kick0 && w < kick0 + KICK ? w - kick0 : -1;
+  if (w >= kick0 + KICK_HIT && !wake?.gone) {
+    wake?.launch();
+    emotion.name = 'happy';
+    emotion.until = performance.now() + 2500;
+  }
   mo.yaw = keyframes(w - OPEN_EYES, [[ROLL[0], 0], [ROLL[1], FLOOR_TURN], [RISE[0], FLOOR_TURN], [RISE[1], 0]]);
   if (w < OPEN_EYES + up) {
     mo.clip = ALZARSI; mo.t = Math.max(0, w - OPEN_EYES); mo.weight = 1;
@@ -407,12 +431,11 @@ function updateNap(dt) {
     mo.weight = Math.max(0, 1 - (w - end) / FADE_OUT);  // resta l'ultima posa e sfuma
     mo.next = null;
   }
-  if (w >= end + FADE_OUT) {
+  if (w >= end + FADE_OUT) mo.weight = 0;
+  if (w >= finish) {
     nap.waking = -1;
-    nap.eyes = nap.yawn = nap.low = 0;
-    mo.weight = 0;
-    emotion.name = 'happy';  // buongiorno!
-    emotion.until = performance.now() + 2500;
+    nap.eyes = nap.yawn = nap.bed = nap.wide = 0; nap.kick = -1;
+    wake?.setNight(1);
   }
 }
 
@@ -421,6 +444,7 @@ function applyMocap() {
   if (!mo.retarget || !mo.clip || mo.weight <= 0) return;
   mo.retarget.apply(mo.clip, mo.t, mo.weight, mo.yaw);
   if (mo.next) mo.retarget.apply(mo.next, mo.nextT, mo.nextWeight, mo.yaw);
+  if (nap.bed > 0) bone('hips').position.y += BED.top * nap.bed;   // sul materasso
   if (nap.asleep) {  // respiro lento mentre dorme
     const chest = bone('chest') || bone('spine');
     chest?.rotateX(Math.sin(performance.now() / 1000 * 1.1) * 0.025 * axisFlip);
@@ -619,6 +643,15 @@ function animate() {
     const sw = sit.weight;
     if (spine && sw) spine.rotation.x += (0.18 - 0.08 * Math.sin(sit.sigh * Math.PI)) * sw * f;
     if (chest && sw) chest.rotation.x += 0.1 * sw * f;
+    if (nap.kick >= 0) {   // calcio all'indietro col tallone destro, piegandosi un po' in avanti
+      const k = nap.kick;
+      const back = keyframes(k, [[0, 0], [0.3, 0.3], [KICK_HIT, 0.95], [0.6, 0.85], [KICK, 0]]);
+      const knee = keyframes(k, [[0, 0], [0.3, 1.5], [KICK_HIT, 0.2], [0.6, 0.3], [KICK, 0]]);
+      const up = bone('rightUpperLeg'), low = bone('rightLowerLeg');
+      if (up) up.rotation.x += back * f;
+      if (low) low.rotation.x += knee * f;
+      if (spine) spine.rotation.x += back * 0.3 * f;
+    }
 
     // Testa: inclinata quando ascolta, "pensierosa" quando pensa, annuisce quando parla.
     let tiltZ = 0, tiltX = 0;
@@ -715,12 +748,22 @@ function animate() {
     applyMocap();
     placeZzz();
     // Inquadratura: scende con lei quando si siede o è distesa per terra.
-    const camY = frame.centerY + (frame.sitCenterY - frame.centerY) * Math.min(1, Math.max(sw * 1.15, nap.low));
-    if (frame.shown !== camY) {
-      camera.position.y = camY;
-      camera.lookAt(0, camY, 0);
-      frame.shown = camY;
+    let camY = frame.centerY + (frame.sitCenterY - frame.centerY) * Math.min(1, sw * 1.15), camZ = frame.dist;
+    if (nap.wide > 0) {
+      // Risveglio: inquadratura larga, prima sul letto e poi su tutta lei in piedi (per il calcio).
+      const view = (cy, h) => [cy, h / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))];
+      const [bedY, bedZ] = view(0.42, 1.45), [fullY, fullZ] = view(0.84, 2.05);
+      const wy = bedY + (fullY - bedY) * nap.stand, wz = bedZ + (fullZ - bedZ) * nap.stand;
+      camY += (wy - camY) * nap.wide;
+      camZ += (wz - camZ) * nap.wide;
     }
+    if (frame.shown !== camY + camZ * 1000) {
+      camera.position.y = camY;
+      camera.position.z = camZ;
+      camera.lookAt(0, camY, 0);
+      frame.shown = camY + camZ * 1000;
+    }
+    wake?.update(dt);
     animateExtras(vrm, t);
     vrm.update(dt);
   }
