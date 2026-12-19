@@ -199,6 +199,24 @@
           Chi non lo conosce non le vede. Windows al primo avvio chiede se sofIA può usare la rete: consenti le reti private.</p>
       </div>
 
+      <div id="kiosk-sky" class="hidden">
+        <h2>Meteo e notte</h2>
+        <label class="field">Il meteo sullo schermo
+          <select id="sky-mode">
+            <option value="entrambi">La scheda in alto e il meteo disegnato</option>
+            <option value="grafico">Solo il meteo disegnato</option>
+            <option value="scheda">Solo la scheda in alto</option>
+          </select>
+        </label>
+        <p class="hint">Il meteo disegnato: se piove piove anche da sofIA (e lei apre l'ombrello), c'è il sole, la nebbia,
+          la neve o il temporale; di sera si fa buio, con alba e tramonto veri di casa.</p>
+        <label class="check"><input id="sky-sleep" type="checkbox"> Di notte va a dormire</label>
+        <label class="field" id="sky-time-row">Va a letto alle
+          <input id="sky-time" type="time" value="23:00">
+        </label>
+        <p class="hint">Si rialza all'alba del mattino dopo. Se la chiami mentre dorme ti risponde dal letto.</p>
+      </div>
+
       <h2>Protezione</h2>
       <label class="check"><input id="pw-enabled" type="checkbox"> Proteggi le Impostazioni con una password</label>
       <p class="hint">Da quel momento le Impostazioni si aprono solo scrivendo la password.</p>

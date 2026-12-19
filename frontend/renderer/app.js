@@ -7,6 +7,7 @@ import { initKiosk } from './kiosk.js';
 import { createRetarget } from './mocap.js';
 import { createActivity } from './lavagna.js';
 import { createWake, BED } from './risveglio.js';
+import { createSky } from './cielo.js';
 import ALZARSI from './mocap/alzarsi.js';
 import STIRACCHIARSI from './mocap/stiracchiarsi.js';
 
@@ -181,6 +182,10 @@ const THINK = {
   L: pose({ lift: 0.45, open: 0.08, bend: 1.75, twist: 1.0, curl: 0.5, wrist: 0.1 }),
 };
 
+// Con la pioggia (meteo disegnato) tiene l'ombrello con la destra, davanti al petto.
+const UMBRELLA = pose({ lift: 0.55, open: 0.2, bend: 1.55, twist: 0.3, curl: 1.0, wrist: 0.1 });
+let umbrellaOn = false;
+
 // Molla critica per ogni valore: parte e si ferma con dolcezza, senza scatti né rimbalzi.
 function spring(value, vel, target, omega, dt) {
   const x = value - target, e = Math.exp(-omega * dt);
@@ -232,11 +237,14 @@ function updateGesture(dt) {
   } else if (gesture.goal.L !== REST || gesture.goal.R !== REST) {
     gesture.goal = { L: REST, R: REST }; gesture.omega = 4; gesture.leanGoal = 0; gesture.timer = 0.3;
   }
+  umbrellaOn = !!sky?.raining() && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3
+    && !activity.isWriting();
   for (const s of ['L', 'R']) {
+    const goal = umbrellaOn && s === 'R' ? UMBRELLA : gesture.goal[s];
     for (const k of KEYS) {
       // Dita e polso arrivano un attimo dopo il braccio (follow-through).
-      const omega = k === 'curl' ? gesture.omega * 0.6 : gesture.omega;
-      [gesture.cur[s][k], gesture.vel[s][k]] = spring(gesture.cur[s][k], gesture.vel[s][k], gesture.goal[s][k], omega, dt);
+      const omega = k === 'curl' ? gesture.omega * 0.6 : umbrellaOn && s === 'R' ? 4 : gesture.omega;
+      [gesture.cur[s][k], gesture.vel[s][k]] = spring(gesture.cur[s][k], gesture.vel[s][k], goal[k], omega, dt);
     }
   }
   [gesture.lean, gesture.leanVel] = spring(gesture.lean, gesture.leanVel, gesture.leanGoal || 0, 3, dt);
@@ -348,7 +356,8 @@ const SIT = { thigh: -2.6, knee: 2.05, foot: 0.55, lean: 0.12, rock: 0.13, rockS
 // mentre il buio schiarisce e si scopre lo sfondo; poi dà un calcio all'indietro al letto, che vola via in cielo
 // (letto, cielo e volo in risveglio.js). Distesa, alzarsi e stiracchiarsi sono movimenti veri (motion capture del
 // CMU, renderer/mocap/), adattati al modello da mocap.js.
-const nap = { asleep: !!cfg.kiosk, waking: -1, ready: false, shownAt: 0, eyes: 0, yawn: 0, bed: 0, wide: 0, stand: 0, kick: -1 };
+const nap = { asleep: !!cfg.kiosk, waking: -1, ready: false, shownAt: 0, eyes: 0, yawn: 0, bed: 0, wide: 0, stand: 0, kick: -1,
+              night: null, tobed: -1, busyAt: 0 };
 const mo = { retarget: null, clip: null, t: 0, weight: 0, yaw: 0, next: null, nextT: 0, nextWeight: 0 };
 const OPEN_EYES = 2.0;   // secondi a occhi aperti, ancora distesa, prima di alzarsi
 const CROSSFADE = 0.5;   // da «alzarsi» a «stiracchiarsi»
@@ -363,6 +372,51 @@ const OFF_BED = [4.0, 6.2];   // (tempi di «alzarsi») scende dal letto: il bac
 const KICK = 0.9, KICK_HIT = 0.42, BACK_TO_FRAME = [2.5, 4.0];   // calcio e ritorno all'inquadratura di sempre
 const wake = cfg.kiosk ? createWake({ scene, camera, canvas }) : null;
 wake?.setNight(0);
+// Meteo disegnato (cielo.js) e preferenze del chiosco (Impostazioni → Meteo e notte; main.js, chiosco.json).
+const sky = cfg.kiosk ? createSky({ scene, camera, canvas, bone }) : null;
+let kioskPrefs = { meteo: 'entrambi', nanna: true, ora: '23:00' };
+// La sera va a letto: il letto cade dal cielo, lei sbadiglia e si corica («alzarsi» all'indietro) mentre si fa buio.
+const TOBED_LIE = 2.0;    // secondi: prima il letto atterra, poi si corica
+const QUIET_BEFORE_BED = 60 * 1000;   // va a letto solo se nessuno le parla da un minuto
+
+/** È ora di dormire? Dall'ora scelta nelle Impostazioni fino all'alba vera (Open-Meteo, dalla scheda del meteo). */
+function sleepTime(now = new Date()) {
+  if (!cfg.kiosk || !kioskPrefs.nanna) return false;
+  const [h, m] = kioskPrefs.ora.split(':').map(Number);
+  const bed = h * 60 + m, rise = sky?.times().rise ?? 7 * 60, t = now.getHours() * 60 + now.getMinutes();
+  return bed > rise ? t >= bed || t < rise : t >= bed && t < rise;
+}
+
+function maybeGoToBed() {
+  if (!wake || !sleepTime() || state !== 'idle' || dancing() || sit.weight > 0.05 || kiosk?.isOpen() || activity.kind()) return;
+  if (performance.now() - nap.busyAt < QUIET_BEFORE_BED) return;
+  nap.tobed = 0;
+  wake.drop();
+}
+
+function updateToBed(dt, up) {
+  const tt = (nap.tobed += dt);
+  if (state !== 'idle') {   // la chiamano mentre va a letto: resta in piedi, il letto sparisce
+    nap.tobed = -1; nap.bed = nap.wide = nap.eyes = nap.yawn = 0; mo.weight = 0;
+    wake.remove(); wake.setNight(1);
+    return;
+  }
+  const mt = up - (tt - TOBED_LIE);   // tempo di «alzarsi», all'indietro
+  nap.wide = keyframes(tt, [[0, 0], [1.2, 1]]);
+  nap.yawn = keyframes(tt, [[0.3, 0], [0.8, 1], [1.7, 1], [2.2, 0]]);   // uno sbadiglio prima di coricarsi
+  nap.eyes = keyframes(-mt, [[-1.6, 0.15], [-0.4, 1]]);
+  if (tt < TOBED_LIE) {
+    nap.stand = 1; nap.bed = 0; mo.weight = 0;
+  } else {
+    mo.clip = ALZARSI; mo.t = Math.max(0, mt); mo.next = null;
+    mo.weight = keyframes(tt - TOBED_LIE, [[0, 0], [0.8, 1]]);
+    mo.yaw = keyframes(mt, [[ROLL[0], 0], [ROLL[1], FLOOR_TURN], [RISE[0], FLOOR_TURN], [RISE[1], 0]]);
+    nap.bed = keyframes(mt, [[OFF_BED[0], 1], [OFF_BED[1], 0]]);
+    nap.stand = keyframes(mt, [[RISE[0] - 0.6, 0], [RISE[1] + 0.3, 1]]);
+  }
+  wake.setNight(keyframes(tt, [[TOBED_LIE, 1], [TOBED_LIE + up, 0]]), false);   // si fa notte, senza arancio
+  if (mt <= 0) { nap.tobed = -1; nap.asleep = true; nap.night = true; nap.shownAt = performance.now(); }
+}
 
 // Valore a fotogrammi chiave [[t, v], ...], con passaggi morbidi.
 function keyframes(t, keys) {
@@ -379,6 +433,7 @@ function keyframes(t, keys) {
 }
 
 function updateNap(dt) {
+  if (state !== 'idle') nap.busyAt = performance.now();
   if (!ALZARSI || !mo.retarget) {
     if (nap.asleep && nap.ready && nap.shownAt) nap.asleep = false;  // senza movimenti: niente sonno
     nap.eyes = nap.bed = nap.wide = 0;
@@ -387,18 +442,24 @@ function updateNap(dt) {
   }
   const up = mo.retarget.duration(ALZARSI), stretch = mo.retarget.duration(STIRACCHIARSI);
   const end = OPEN_EYES + up + stretch;
+  if (nap.tobed >= 0) { updateToBed(dt, up); return; }
   if (nap.asleep) {
-    nap.eyes = 1; nap.yawn = 0; nap.bed = 1; nap.wide = 1; nap.stand = 0;
-    wake?.setNight(0);
+    // Di notte, se la chiamano, risponde dal letto: occhi socchiusi e un filo di luce.
+    const talking = nap.night && state !== 'idle';
+    nap.eyes = talking ? 0.55 : 1; nap.yawn = 0; nap.bed = 1; nap.wide = 1; nap.stand = 0;
+    wake?.setNight(talking ? 0.35 : 0, !nap.night);
     mo.clip = ALZARSI; mo.t = 0; mo.weight = 1; mo.next = null; mo.yaw = 0;
-    // Si sveglia quando il backend è pronto e lei si vede già da un paio di secondi.
-    if (nap.ready && vrm && nap.shownAt && performance.now() - nap.shownAt > 2200) {
-      nap.asleep = false;
-      nap.waking = 0;
-    }
+    // Si sveglia quando il backend è pronto e lei si vede già da un paio di secondi; ma se è notte (anche
+    // all'accensione) resta a letto fino all'alba.
+    if (!nap.ready || !vrm || !nap.shownAt || performance.now() - nap.shownAt < 2200) return;
+    if (nap.night === null) nap.night = sleepTime();
+    if (nap.night && (sleepTime() || state !== 'idle' || performance.now() - nap.busyAt < 3000)) return;
+    nap.asleep = false;
+    nap.night = false;
+    nap.waking = 0;
     return;
   }
-  if (nap.waking < 0) return;
+  if (nap.waking < 0) { maybeGoToBed(); return; }
   let w = (nap.waking += dt);
   // La chiamano mentre si sveglia: niente sbadigli, il movimento sfuma subito.
   const kick0 = end + FADE_OUT, finish = kick0 + BACK_TO_FRAME[1] + 0.2;
@@ -464,7 +525,7 @@ const activity = createActivity({ scene, camera, canvas, bone });
 
 function placeZzz() {
   if (!zzz) return;
-  const on = nap.asleep && nap.shownAt > 0;
+  const on = nap.asleep && nap.shownAt > 0 && state === 'idle';
   zzz.classList.toggle('hidden', !on);
   if (!on) return;
   const p = bone('head').getWorldPosition(new THREE.Vector3()).project(camera);
@@ -764,6 +825,7 @@ function animate() {
       frame.shown = camY + camZ * 1000;
     }
     wake?.update(dt);
+    sky?.update(dt, umbrellaOn && Math.abs(gesture.cur.R.bend - UMBRELLA.bend) < 0.35);   // apre l'ombrello con la mano in posizione
     animateExtras(vrm, t);
     vrm.update(dt);
   }
@@ -1060,7 +1122,17 @@ function handleMessage(msg) {
   }
 }
 // Chiosco (mini PC con schermo touch): pannelli accanto a lei e brano in corso.
-const kiosk = cfg.kiosk ? initKiosk({ send, fit: fitScene }) : null;
+const kiosk = cfg.kiosk ? initKiosk({ send, fit: fitScene, onWeather: (w) => sky?.setWeather(w) }) : null;
+function applyKioskPrefs(p) {
+  if (!p) return;
+  kioskPrefs = p;
+  sky?.setEnabled(p.meteo !== 'scheda');
+  kiosk?.showWeatherTile(p.meteo !== 'grafico');
+}
+if (kiosk) {
+  window.sofia.kioskPrefs?.().then(applyKioskPrefs).catch(() => {});
+  window.sofia.onKioskPrefs?.(applyKioskPrefs);
+}
 connect();
 
 $('btn-yes').onclick = () => { send({ type: 'confirm_reply', id: confirmId, ok: true }); $('confirm').classList.add('hidden'); };

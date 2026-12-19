@@ -267,7 +267,7 @@ function weatherIcon(kind, day) {
   return `<svg viewBox="0 0 80 80" class="wi wi-${kind}">${parts.join('')}</svg>`;
 }
 
-function buildWeather() {
+function buildWeather(onWeather) {
   const box = el('div', 'hidden');
   box.id = 'meteo';
   const icon = el('div', 'mt-icon');
@@ -283,9 +283,9 @@ function buildWeather() {
 
   async function update() {
     const p = new URLSearchParams({
-      latitude: METEO_LUOGO.lat, longitude: METEO_LUOGO.lon, timezone: 'Europe/Rome', forecast_days: 1,
+      latitude: METEO_LUOGO.lat, longitude: METEO_LUOGO.lon, timezone: 'Europe/Rome', forecast_days: 2,
       current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m',
-      daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+      daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset',
     });
     clearTimeout(timer);
     try {
@@ -306,6 +306,9 @@ function buildWeather() {
         + `vento ${Math.round(c.wind_speed_10m)} km/h`;
       box.classList.remove('hidden', 'stale');
       fails = 0;
+      // Per il meteo disegnato (cielo.js): com'è adesso, e alba e tramonto di oggi e domani (ora di casa).
+      onWeather?.({ code: c.weather_code, kind, isDay: !!c.is_day, wind: c.wind_speed_10m,
+                    sunrise: d.sunrise || [], sunset: d.sunset || [] });
     } catch (e) {
       console.warn('meteo non disponibile:', e.message);
       box.classList.add('stale'); // resta l'ultimo dato, sbiadito
@@ -331,12 +334,12 @@ function buildWeather() {
 
 export const _test = { weatherIcon };
 
-export function initWidgets() {
+export function initWidgets({ onWeather } = {}) {
   const clock = buildClock(() => {
     const i = CICLO.indexOf(clock.style());
     setClockStyle(CICLO[(i + 1) % CICLO.length]);
   });
-  const weather = buildWeather();
+  const weather = buildWeather(onWeather);
   document.body.append(clock.box, weather.box);
 
   function setClockStyle(name, save = true) {
@@ -345,5 +348,7 @@ export function initWidgets() {
     window.sofia.clockChanged?.(clock.style());
   }
   setClockStyle(localStorage.getItem('sofia-orologio') || 'digitale', false);
-  return { setClockStyle, setWeatherPlace: weather.setPlace };
+  // La scheda del meteo si può nascondere (Impostazioni: solo il meteo disegnato); i dati arrivano lo stesso.
+  const showWeatherTile = (on) => weather.box.classList.toggle('nascosto', !on);
+  return { setClockStyle, setWeatherPlace: weather.setPlace, showWeatherTile };
 }

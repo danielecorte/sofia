@@ -155,7 +155,7 @@ body.kiosk[data-sfondo="circuito"] { background-image: url('sfondi/circuito.svg'
 #neve.hidden { display: none; }
 body.kiosk #scene { cursor: default; }
 body.kiosk #resize-grip { display: none; }
-body.kiosk #bubble { font-size: 20px; left: 8%; right: 8%; top: auto; bottom: 64px; max-height: 32%; }
+body.kiosk #bubble { font-size: 20px; left: 8%; right: 8%; top: auto; bottom: 64px; max-height: 32%; z-index: 5; }
 /* In basso la punta guarda in su, verso di lei. */
 body.kiosk #bubble::after { bottom: auto; top: -9px; border: 9px solid transparent; border-top: 0;
   border-bottom-color: rgba(255, 255, 255, 0.93); }
@@ -616,3 +616,39 @@ body:has(.kdoc:not(.closing)) #bubble { left: 352px !important; right: 16px !imp
   35% { transform: translate(-50%, -50%) scale(1.8) rotate(90deg); opacity: 1; }
   100% { transform: translate(-50%, -50%) scale(0.2) rotate(200deg); opacity: 0; }
 }
+
+/* Meteo disegnato (cielo.js). Dietro di lei: velo, sole, luna, nuvole, pioggia e neve; davanti: nebbia, notte, lampo. */
+#cielo-dietro, #cielo-davanti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#cielo-davanti { z-index: 1; }
+#cielo-dietro.hidden, #cielo-davanti.hidden { display: none; }
+.cielo-velo, .cielo-coperto, .cielo-gocce, .cielo-notte, .cielo-lampo, .cielo-sole, .cielo-nuvole, .cielo-nebbia {
+  position: absolute; inset: 0; width: 100%; height: 100%; }
+.cielo-coperto { opacity: 0; transition: opacity 8s;
+  background: linear-gradient(to bottom, rgb(132, 140, 152) 0, rgba(140, 148, 160, 0.85) 30%, rgba(150, 158, 170, 0) 62%); }
+.cielo-sole { transition: opacity 20s;
+  background: radial-gradient(circle at 86% 9%, rgba(255, 244, 190, 0.95) 0, rgba(255, 222, 130, 0.45) 9%, rgba(255, 210, 120, 0) 38%); }
+.cielo-sole::after { content: ""; position: absolute; left: 86%; top: 9%; width: 900px; height: 900px; margin: -450px 0 0 -450px;
+  background: repeating-conic-gradient(rgba(255, 240, 190, 0.22) 0 6deg, rgba(255, 240, 190, 0) 6deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0.6) 25%, transparent 62%);
+  animation: raggi 90s linear infinite; }
+@keyframes raggi { to { transform: rotate(360deg); } }
+.cielo-luna { position: absolute; top: 7%; right: 11%; width: 64px; height: 64px; border-radius: 50%; transition: opacity 20s;
+  box-shadow: inset -16px 8px 0 0 #f7f0c8, 0 0 40px rgba(247, 240, 200, 0.35); }
+.cielo-nuvole { transition: opacity 20s; }
+.nuvola { position: absolute; left: -420px; animation: nuvola linear infinite; }
+@keyframes nuvola { to { transform: translateX(calc(100vw + 840px)); } }
+.cielo-notte { background: rgb(10, 14, 42); opacity: 0; transition: opacity 20s; }
+.cielo-nebbia { transition: opacity 6s; opacity: 0; }
+.cielo-nebbia .banco { position: absolute; left: -50%; width: 200%; filter: blur(18px); animation: banco 60s ease-in-out infinite alternate;
+  background: radial-gradient(ellipse at 20% 60%, rgba(255, 255, 255, 0.55), transparent 45%),
+              radial-gradient(ellipse at 55% 50%, rgba(255, 255, 255, 0.5), transparent 40%),
+              radial-gradient(ellipse at 85% 65%, rgba(255, 255, 255, 0.55), transparent 45%); }
+.cielo-nebbia .b0 { bottom: -10%; height: 55%; }
+.cielo-nebbia .b1 { bottom: 15%; height: 45%; opacity: 0.6; animation-duration: 85s; animation-direction: alternate-reverse; }
+.cielo-nebbia .b2 { top: 0; height: 100%; opacity: 0.35; animation-duration: 120s; }
+@keyframes banco { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+.cielo-lampo { background: #fff; opacity: 0; }
+.cielo-lampo.via { animation: lampo 0.8s ease-out; }
+@keyframes lampo { 0% { opacity: 0; } 4% { opacity: 0.75; } 10% { opacity: 0.1; } 16% { opacity: 0.6; } 100% { opacity: 0; } }
+/* Solo il meteo disegnato: la scheda in alto non c'è. */
+#meteo.nascosto { display: none; }

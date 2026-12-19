@@ -139,7 +139,7 @@ function bootScreen() {
   };
 }
 
-export function initKiosk({ send, fit }) {
+export function initKiosk({ send, fit, onWeather }) {
   document.body.classList.add('kiosk');
   const boot = bootScreen();
 
@@ -163,7 +163,7 @@ export function initKiosk({ send, fit }) {
   setBackground(localStorage.getItem('sofia-sfondo') || 'automatico', false);
   setInterval(() => { if (background === 'automatico') setBackground('automatico', false); }, 3600 * 1000);
 
-  const widgets = initWidgets();
+  const widgets = initWidgets({ onWeather });
   const systemUpdates = initSystemUpdates({ send });
 
   // ------------------------------------------------------------ pannello
@@ -497,6 +497,7 @@ export function initKiosk({ send, fit }) {
     setBackground,
     setClockStyle: widgets.setClockStyle,
     setWeatherPlace: widgets.setWeatherPlace,
+    showWeatherTile: widgets.showWeatherTile,
     micState,
     micOff: () => !micOn,
     flashMic,

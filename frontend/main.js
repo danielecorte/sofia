@@ -674,6 +674,29 @@ function openSetup(firstRun) {
 // Facoltativa: chi apre le Impostazioni deve scriverla. Ne resta solo l'impronta (scrypt con sale), accanto ai
 // dati di Electron. Dimenticata? Si cancella il file (dal chiosco: via SSH) e le Impostazioni tornano libere.
 const crypto = require('crypto');
+// Chiosco: come mostrare il meteo (la scheda in alto, il meteo disegnato sulla scena o tutti e due) e se e quando
+// sofIA va a dormire. Le legge la scena (kiosk-prefs) e le cambiano le Impostazioni.
+const KIOSK_PREFS_DEFAULT = { meteo: 'entrambi', nanna: true, ora: '23:00' };
+const kioskPrefsFile = () => path.join(app.getPath('userData'), 'chiosco.json');
+function kioskPrefs() {
+  let p = {};
+  try { p = JSON.parse(fs.readFileSync(kioskPrefsFile(), 'utf8')); } catch {}
+  return cleanKioskPrefs({ ...KIOSK_PREFS_DEFAULT, ...p });
+}
+function cleanKioskPrefs(p) {
+  return {
+    meteo: ['scheda', 'grafico', 'entrambi'].includes(p?.meteo) ? p.meteo : KIOSK_PREFS_DEFAULT.meteo,
+    nanna: p?.nanna !== false,
+    ora: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(p?.ora)) ? String(p.ora) : KIOSK_PREFS_DEFAULT.ora,
+  };
+}
+function saveKioskPrefs(p) {
+  const clean = cleanKioskPrefs(p);
+  fs.writeFileSync(kioskPrefsFile(), JSON.stringify(clean));
+  if (win && !win.isDestroyed()) win.webContents.send('kiosk-prefs', clean);
+}
+ipcMain.handle('kiosk-prefs', (e) => (fromAvatar(e) ? kioskPrefs() : null));
+
 const passwordFile = () => path.join(app.getPath('userData'), 'impostazioni-password.json');
 function hasPassword() {
   try {
@@ -724,7 +747,7 @@ setupHandle('setup:info', async () => {
   const profile = JSON.parse(await runBackendTool(['profile']));
   return {
     ...profile, mode: setupWin.setupMode, autostart: getAutostart(), platform: process.platform, dataDir: DATA_DIR,
-    kiosk: KIOSK, has_password: hasPassword(),
+    kiosk: KIOSK, has_password: hasPassword(), kiosk_prefs: KIOSK ? kioskPrefs() : null,
   };
 });
 
@@ -821,6 +844,13 @@ setupHandle('setup:run', async (e, opts) => {
       else if (typeof pw.value === 'string' && pw.value.length >= 4) setPassword(pw.value);
     } catch (err) {
       send({ event: 'log', text: `Password delle Impostazioni non salvata: ${err.message}` });
+    }
+  }
+  if (KIOSK && opts.kioskPrefs && typeof opts.kioskPrefs === 'object' && result?.event === 'done') {
+    try {
+      saveKioskPrefs(opts.kioskPrefs);
+    } catch (err) {
+      send({ event: 'log', text: `Preferenze del chiosco non salvate: ${err.message}` });
     }
   }
   return { ok: result?.event === 'done' };

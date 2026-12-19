@@ -59,6 +59,11 @@ const enter = {
     const cals = calendarList();
     rows.push(['Calendari', cals.length ? cals.map((c) => c.name).join(', ') : 'nessuno']);
     rows.push(['Rete di sofIA', $('net-enabled').checked ? `sì, come «${$('net-name').value.trim() || info.hostname}»` : 'no']);
+    if (info.kiosk) {
+      const mode = { entrambi: 'scheda e disegnato', grafico: 'disegnato', scheda: 'scheda' }[$('sky-mode').value];
+      rows.push(['Meteo', mode]);
+      rows.push(['Notte', $('sky-sleep').checked ? `a letto alle ${$('sky-time').value || '23:00'}` : 'resta sveglia']);
+    }
     rows.push(['Password', $('pw-enabled').checked ? ($('pw1').value ? 'sì (nuova)' : 'sì') : 'no']);
     rows.push(['Dati', info.dataDir]);
     $('summary').replaceChildren(...rows.flatMap(([k, v]) => {
@@ -423,6 +428,7 @@ async function runSetup() {
   opts.homeAssistant = { enabled: $('ha-enabled').checked, url: normalizeHaUrl($('ha-url').value) };
   const haToken = $('ha-token').value.trim();
   if (haToken) opts.homeAssistant.token = haToken;
+  if (info.kiosk) opts.kioskPrefs = { meteo: $('sky-mode').value, nanna: $('sky-sleep').checked, ora: $('sky-time').value || '23:00' };
   opts.password = { enabled: $('pw-enabled').checked };
   if ($('pw-enabled').checked && $('pw1').value) opts.password.value = $('pw1').value;
   let ok = false;
@@ -519,6 +525,7 @@ $('btn-net-new').addEventListener('click', () => {
 
 // ------------------------------------------------------------------ password delle Impostazioni
 
+$('sky-sleep').addEventListener('change', () => $('sky-time-row').classList.toggle('hidden', !$('sky-sleep').checked));
 $('pw-enabled').addEventListener('change', () => {
   $('pw-fields').classList.toggle('hidden', !$('pw-enabled').checked);
   if ($('pw-enabled').checked && !info.has_password) $('pw1').focus();
@@ -630,6 +637,13 @@ window.chiudiDaSolo({ canClose: () => !running, close: () => closeWindow() });
   $('net-code').value = info.network_code || '';
   $('net-fields').classList.toggle('hidden', !$('net-enabled').checked);
   $('pw-enabled').checked = !!info.has_password;
+  if (info.kiosk && info.kiosk_prefs) {
+    $('kiosk-sky').classList.remove('hidden');
+    $('sky-mode').value = info.kiosk_prefs.meteo;
+    $('sky-sleep').checked = info.kiosk_prefs.nanna;
+    $('sky-time').value = info.kiosk_prefs.ora;
+    $('sky-time-row').classList.toggle('hidden', !info.kiosk_prefs.nanna);
+  }
   $('pw-saved').classList.toggle('hidden', !info.has_password);
   $('pw-fields').classList.toggle('hidden', !info.has_password);
   setRadio('provider', info.provider || 'claude');

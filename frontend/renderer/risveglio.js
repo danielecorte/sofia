@@ -53,6 +53,8 @@ function buildBed() {
 }
 
 // Colori del cielo dal basso in alto, a tre momenti: notte, alba, giorno (trasparente: si vede lo sfondo).
+// La sera, andando a letto: niente arancio, solo blu che si fa notte.
+const EVENING = [[30, 34, 80, 0.45], [26, 30, 72, 0.45], [22, 26, 64, 0.5]];
 const SKY = [
   [[6, 8, 24, 0.95], [8, 10, 30, 0.95], [10, 12, 36, 0.95]],
   [[255, 150, 90, 0.55], [236, 120, 150, 0.5], [46, 48, 120, 0.62]],
@@ -66,15 +68,19 @@ export function createWake({ scene, camera, canvas }) {
   sky.id = 'alba';
   document.body.append(sky);
   let night = -1;
-  const fly = { on: false, t: 0, done: false, vel: new THREE.Vector3(), spin: new THREE.Vector3() };
+  const fly = { on: false, t: 0, done: false, drop: false, vel: new THREE.Vector3(), spin: new THREE.Vector3() };
+  const home = bed.position.clone();
+  const DROP_H = 3.2, FALL = 0.9, BOUNCE = 0.5;
 
-  function setNight(p) {   // 0 = notte fonda, 1 = giorno
+  let warmNow = true;
+  function setNight(p, warm = true) {   // 0 = notte fonda, 1 = giorno; warm = con i colori dell'alba
     p = Math.min(1, Math.max(0, p));
-    if (Math.abs(p - night) < 0.002) return;
-    night = p;
+    if (Math.abs(p - night) < 0.002 && warm === warmNow) return;
+    night = p; warmNow = warm;
+    const sky = warm ? SKY : [SKY[0], EVENING, SKY[2]];
     const a = p < 0.5 ? 0 : 1, k = p < 0.5 ? p * 2 : p * 2 - 1;
     const s = (k * k * (3 - 2 * k));
-    const stops = SKY[a].map((c, i) => c.map((v, j) => v + (SKY[a + 1][i][j] - v) * s));
+    const stops = sky[a].map((c, i) => c.map((v, j) => v + (sky[a + 1][i][j] - v) * s));
     const css = stops.map(([r, g, b, al], i) => `rgba(${r | 0},${g | 0},${b | 0},${al.toFixed(3)}) ${[0, 45, 100][i]}%`);
     sky.style.background = `linear-gradient(to top, ${css.join(', ')})`;
     sky.classList.toggle('hidden', p >= 1);
@@ -103,9 +109,34 @@ export function createWake({ scene, camera, canvas }) {
     },
     /** Il letto sparisce subito (per esempio se la chiamano prima del calcio). */
     remove() {
-      fly.on = false; fly.done = true; bed.visible = false;
+      fly.on = false; fly.drop = false; fly.done = true; bed.visible = false;
+    },
+    /** La sera: il letto cade dal cielo al suo posto, con un rimbalzo. */
+    drop() {
+      fly.on = false; fly.done = false; fly.drop = true; fly.t = 0;
+      bed.visible = true;
+      bed.scale.setScalar(1);
+      bed.position.copy(home).y += DROP_H;
+      bed.rotation.set(0.35, 0.6, -0.25);
     },
     update(dt) {
+      if (fly.drop) {
+        fly.t += dt;
+        const t = fly.t;
+        if (t < FALL) {
+          const k = t / FALL;
+          bed.position.y = home.y + DROP_H * (1 - k * k);
+          bed.rotation.set(0.35 * (1 - k), 0.6 * (1 - k), -0.25 * (1 - k));
+        } else {
+          const b = Math.min(1, (t - FALL) / BOUNCE);
+          bed.rotation.set(0, 0, 0);
+          bed.position.y = home.y + 0.1 * Math.sin(Math.PI * b) * (1 - b);
+          bed.scale.set(1 + 0.08 * Math.sin(Math.PI * b) * (1 - b), 1 - 0.12 * Math.sin(Math.PI * b) * (1 - b), 1);
+          if (b >= 1) { fly.drop = false; bed.scale.setScalar(1); bed.position.copy(home); }
+        }
+        if (t - dt < FALL && t >= FALL) twinkle(home.clone().add(new THREE.Vector3(0, 0.3, 0.6)));
+        return;
+      }
       if (!fly.on) return;
       fly.t += dt;
       bed.position.addScaledVector(fly.vel, dt);
