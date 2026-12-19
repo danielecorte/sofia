@@ -1050,7 +1050,9 @@ ipcMain.on('doc-show', (e, file, rect) => {
     const docs = fs.realpathSync(path.join(os.homedir(), 'Documenti'));
     const real = fs.realpathSync(String(file));
     if (!real.startsWith(docs + path.sep) || !/\.(pdf|html?)$/i.test(real)) return;
-    openPage(require('url').pathToFileURL(real).toString(), rect, true);
+    // PDF adattato alla larghezza del pannello e senza barra (stampa e download qui non servono: c'è il QR).
+    const view = /\.pdf$/i.test(real) ? '#toolbar=0&view=FitH' : '';
+    openPage(require('url').pathToFileURL(real).toString() + view, rect, true);
   } catch {}
 });
 ipcMain.handle('kiosk-menu', (e) => (fromAvatar(e) && KIOSK ? kioskMenuData() : []));
