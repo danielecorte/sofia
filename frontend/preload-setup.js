@@ -2,6 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('setup', {
+  lockState: () => ipcRenderer.invoke('setup:lock-state'),
+  unlock: (pw) => ipcRenderer.invoke('setup:unlock', pw),
   info: () => ipcRenderer.invoke('setup:info'),
   pickModel: () => ipcRenderer.invoke('setup:pick-model'),
   verifyKey: (key) => ipcRenderer.invoke('setup:verify-key', key),

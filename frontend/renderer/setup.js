@@ -59,6 +59,7 @@ const enter = {
     const cals = calendarList();
     rows.push(['Calendari', cals.length ? cals.map((c) => c.name).join(', ') : 'nessuno']);
     rows.push(['Rete di sofIA', $('net-enabled').checked ? `sì, come «${$('net-name').value.trim() || info.hostname}»` : 'no']);
+    rows.push(['Password', $('pw-enabled').checked ? ($('pw1').value ? 'sì (nuova)' : 'sì') : 'no']);
     rows.push(['Dati', info.dataDir]);
     $('summary').replaceChildren(...rows.flatMap(([k, v]) => {
       const dt = document.createElement('dt');
@@ -113,6 +114,7 @@ const validate = {
   },
   options() {
     if (!checkCalendars()) return false;
+    if (!checkPassword()) return false;
     if (!$('ha-enabled').checked) return true;
     const url = normalizeHaUrl($('ha-url').value);
     $('ha-url').value = url;
@@ -135,6 +137,8 @@ $('btn-next').addEventListener('click', async () => {
   const page = pages[index];
   if (page === 'done') {
     $('btn-next').disabled = true;
+    document.body.classList.add('closing');
+    await new Promise((r) => setTimeout(r, 220));
     await window.setup.finish();
     return;
   }
@@ -153,7 +157,7 @@ $('btn-back').addEventListener('click', () => {
 });
 $('btn-cancel').addEventListener('click', () => {
   if (running && !confirm('La preparazione è in corso. Vuoi interromperla?')) return;
-  window.close();
+  closeWindow();
 });
 
 // ------------------------------------------------------------------ chiave
@@ -419,6 +423,8 @@ async function runSetup() {
   opts.homeAssistant = { enabled: $('ha-enabled').checked, url: normalizeHaUrl($('ha-url').value) };
   const haToken = $('ha-token').value.trim();
   if (haToken) opts.homeAssistant.token = haToken;
+  opts.password = { enabled: $('pw-enabled').checked };
+  if ($('pw-enabled').checked && $('pw1').value) opts.password.value = $('pw1').value;
   let ok = false;
   try {
     ok = (await window.setup.run(opts)).ok;
@@ -511,10 +517,67 @@ $('btn-net-new').addEventListener('click', () => {
   $('net-code').value = newNetworkCode();
 });
 
+// ------------------------------------------------------------------ password delle Impostazioni
+
+$('pw-enabled').addEventListener('change', () => {
+  $('pw-fields').classList.toggle('hidden', !$('pw-enabled').checked);
+  if ($('pw-enabled').checked && !info.has_password) $('pw1').focus();
+  enter.options(); // riepilogo
+});
+
+function checkPassword() {
+  const a = $('pw1').value, b = $('pw2').value;
+  let err = '';
+  if ($('pw-enabled').checked && (a || b || !info.has_password)) {
+    if (a.length < 4) err = 'La password deve avere almeno 4 caratteri.';
+    else if (a !== b) err = 'Le due password non sono uguali: riscrivile.';
+  }
+  $('pw-error').textContent = err;
+  $('pw-error').classList.toggle('hidden', !err);
+  if (err) { $('pw2').value = ''; $('pw1').focus(); }
+  return !err;
+}
+
+// Finestra bloccata: chiede la password e si sblocca (main.js la controlla e solo dopo risponde al resto).
+function unlock(kiosk) {
+  return new Promise((resolve) => {
+    if (kiosk) window.Tastiera.init({});
+    $('lock').classList.remove('hidden');
+    $('lock-pw').focus();
+    $('lock-cancel').onclick = () => closeWindow();
+    $('lock-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('lock-ok').disabled = true;
+      const ok = await window.setup.unlock($('lock-pw').value);
+      $('lock-ok').disabled = false;
+      if (!ok) {
+        $('lock-error').textContent = 'Password sbagliata.';
+        $('lock-pw').value = '';
+        $('lock-form').classList.remove('shake');
+        void $('lock-form').offsetWidth;
+        $('lock-form').classList.add('shake');
+        $('lock-pw').focus();
+        return;
+      }
+      $('lock-pw').blur();
+      $('lock').classList.add('leaving');
+      setTimeout(() => { $('lock').classList.add('hidden'); document.body.classList.add('reopen'); resolve(); }, 250);
+    };
+  });
+}
+
+// Chiusura con dissolvenza (la apertura è un'animazione CSS).
+function closeWindow() {
+  document.body.classList.add('closing');
+  setTimeout(() => window.close(), 220);
+}
+
 // ------------------------------------------------------------------ avvio
 
 (async () => {
   try {
+    const lock = await window.setup.lockState();
+    if (lock.locked) await unlock(lock.kiosk);
     info = await window.setup.info();
   } catch (e) {
     document.body.textContent = `Impossibile avviare la configurazione: ${e.message}`;
@@ -548,6 +611,9 @@ $('btn-net-new').addEventListener('click', () => {
   $('net-name').placeholder = info.hostname || '';
   $('net-code').value = info.network_code || '';
   $('net-fields').classList.toggle('hidden', !$('net-enabled').checked);
+  $('pw-enabled').checked = !!info.has_password;
+  $('pw-saved').classList.toggle('hidden', !info.has_password);
+  $('pw-fields').classList.toggle('hidden', !info.has_password);
   setRadio('provider', info.provider || 'claude');
   $('local-url').value = info.local_url || '';
   if (info.openai_model) fillSelect($('openai-model'), [info.openai_model]);

@@ -280,8 +280,8 @@
   // ------------------------------------------------------------------ avvio
 
   function init(options = {}) {
+    opts = options; // una seconda chiamata cambia solo le opzioni (es. dopo lo sblocco delle Impostazioni)
     if (box) return;
-    opts = options;
     box = document.createElement('div');
     box.id = 'tastiera';
     box.addEventListener('pointerdown', onDown);

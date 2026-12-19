@@ -158,7 +158,7 @@ export function initKiosk({ send, fit }) {
     const real = resolveBackground(background);
     document.body.dataset.sfondo = real;
     snow(real === 'natale');
-    window.sofia.backgroundChanged?.(background);
+    window.sofia.backgroundChanged?.(background, real);
   }
   setBackground(localStorage.getItem('sofia-sfondo') || 'automatico', false);
   setInterval(() => { if (background === 'automatico') setBackground('automatico', false); }, 3600 * 1000);
@@ -326,7 +326,13 @@ export function initKiosk({ send, fit }) {
   // ------------------------------------------------------------ menu (toccando lo sfondo)
   // Il menu nativo sotto cage non compare: lo stesso menu (voci da main.js) disegnato qui, a pulsanti grandi.
   let menuBox = null;
-  function closeMenu() { menuBox?.remove(); menuBox = null; }
+  function closeMenu() {
+    const box = menuBox;
+    menuBox = null;
+    if (!box) return;
+    box.classList.add('closing');
+    setTimeout(() => box.remove(), 200);
+  }
   async function openMenu() {
     closeMenu();
     const items = await window.sofia.kioskMenu();

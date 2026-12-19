@@ -194,19 +194,25 @@ for (const ev of ['pointerup', 'pointerleave']) $('btn-smile').addEventListener(
 $('btn-reset').addEventListener('click', () => { look = normalizeLook(null); update(true); });
 $('btn-cancel').addEventListener('click', () => {
   if (!same(look, saved) && !confirm('Uscire senza salvare le modifiche?')) return;
-  window.close();
+  closeWindow();
 });
 $('btn-save').addEventListener('click', async () => {
   $('btn-save').disabled = true;
   try {
     await window.editor.save(normalizeLook(look));
     saved = normalizeLook(look);
-    window.close();
+    closeWindow();
   } catch (e) {
     alert(`Non riesco a salvare: ${e.message}`);
     $('btn-save').disabled = false;
   }
 });
+
+// Chiusura con dissolvenza (l'apertura è un'animazione di vetro.css).
+function closeWindow() {
+  document.body.classList.add('closing');
+  setTimeout(() => window.close(), 220);
+}
 
 // ------------------------------------------------------------------ avvio
 

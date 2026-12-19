@@ -1,0 +1,65 @@
+/* Finestre di vetro: Impostazioni ed editor dell'avatar (classi messe da vetro.js).
+   Dietro, lo sfondo del chiosco sfocato (sul PC una sfumatura); sopra, pannelli chiari e trasparenti. */
+html.vetro { background: linear-gradient(135deg, #f7d6e6 0%, #e4d4f5 50%, #d3e6f7 100%) fixed; }
+html.vetro-kiosk { background: linear-gradient(160deg, #f3e8fb, #e3d3f0) center / cover no-repeat fixed; }
+html.vetro-kiosk[data-sfondo="stanza"] { background-image: url('sfondi/stanza.svg'); }
+html.vetro-kiosk[data-sfondo="bosco"] { background-image: url('sfondi/bosco.svg'); }
+html.vetro-kiosk[data-sfondo="natale"] { background-image: url('sfondi/natale.svg'); }
+html.vetro-kiosk[data-sfondo="mare"] { background-image: url('sfondi/mare.svg'); }
+html.vetro-kiosk[data-sfondo="circuito"] { background-image: url('sfondi/circuito.svg'); }
+
+html.vetro body { background: transparent; padding: 10px; gap: 8px; }
+html.vetro body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1;
+  backdrop-filter: blur(18px) saturate(1.3); background: rgba(255, 250, 253, 0.28);
+}
+html.vetro header, html.vetro main, html.vetro footer, html.vetro #layout {
+  border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 8px 30px rgba(70, 30, 90, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(10px);
+}
+html.vetro header { background: linear-gradient(120deg, rgba(224, 69, 123, 0.88), rgba(160, 80, 200, 0.78)); }
+html.vetro main, html.vetro #layout { background: rgba(255, 255, 255, 0.62); }
+html.vetro #layout main { border: none; box-shadow: none; border-radius: 0; background: transparent; backdrop-filter: none; }
+html.vetro footer { background: rgba(255, 255, 255, 0.5); border-top: 1px solid rgba(255, 255, 255, 0.65); }
+html.vetro #layout { overflow: hidden; }
+html.vetro #preview { background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.85) 0%, rgba(241, 228, 236, 0.35) 75%); border-right-color: rgba(255, 255, 255, 0.6); }
+html.vetro .card, html.vetro input[type=text], html.vetro input[type=password], html.vetro select, html.vetro button:not(.accent) {
+  background: rgba(255, 255, 255, 0.72);
+}
+html.vetro .card { border-color: rgba(255, 255, 255, 0.8); }
+html.vetro button { border-radius: 10px; transition: transform 0.12s, background 0.15s; }
+html.vetro button:active:not(:disabled) { transform: scale(0.96); }
+html.vetro button.accent { background: linear-gradient(120deg, #e0457b, #b45ad2); border-color: transparent; }
+
+/* Apertura e chiusura */
+@keyframes vetro-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes vetro-out { to { opacity: 0; transform: translateY(10px) scale(0.97); } }
+@keyframes vetro-fade { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+html.vetro body > header, html.vetro body > main, html.vetro body > footer, html.vetro body > #layout {
+  animation: vetro-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+html.vetro body > main, html.vetro body > #layout { animation-delay: 0.05s; }
+html.vetro body > footer { animation-delay: 0.1s; }
+@keyframes vetro-in2 { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
+html.vetro body.reopen > header, html.vetro body.reopen > main, html.vetro body.reopen > footer { animation-name: vetro-in2; }
+html.vetro body.closing > * { animation: vetro-out 0.2s ease-in forwards !important; }
+html.vetro section.active { animation: vetro-fade 0.28s ease-out; }
+
+/* Sblocco delle Impostazioni */
+#lock { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; }
+#lock.hidden { display: none; }
+body:has(#lock:not(.hidden)) > header, body:has(#lock:not(.hidden)) > main, body:has(#lock:not(.hidden)) > footer { visibility: hidden; }
+.lock-card {
+  width: min(380px, 100%); padding: 22px 24px; border-radius: 22px; text-align: center;
+  background: rgba(255, 255, 255, 0.7); border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 12px 40px rgba(70, 30, 90, 0.25); backdrop-filter: blur(14px);
+  animation: vetro-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.lock-card h1 { margin: 4px 0 2px; font-size: 21px; }
+.lock-icon { font-size: 34px; }
+.lock-card input { width: 100%; margin-top: 10px; font-size: 18px; text-align: center; }
+.lock-card .status { min-height: 1.3em; margin: 8px 0 0; }
+#lock.leaving .lock-card { animation: vetro-out 0.25s ease-in forwards; }
+@keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+.lock-card.shake { animation: shake 0.35s; }

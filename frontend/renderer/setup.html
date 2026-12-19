@@ -5,9 +5,27 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
   <title>sofIA</title>
   <link rel="stylesheet" href="setup.css">
+  <link rel="stylesheet" href="vetro.css">
+  <script src="vetro.js"></script>
   <link rel="stylesheet" href="tastiera.css">
 </head>
 <body>
+  <!-- Impostazioni protette: si sblocca prima di vedere qualsiasi cosa -->
+  <div id="lock" class="hidden">
+    <form id="lock-form" class="lock-card">
+      <div class="lock-icon">🔒</div>
+      <h1>Impostazioni protette</h1>
+      <p class="hint">Scrivi la password per aprirle.</p>
+      <input id="lock-pw" type="password" autocomplete="current-password" spellcheck="false" placeholder="Password">
+      <p id="lock-error" class="status bad"></p>
+      <div class="row">
+        <button id="lock-cancel" type="button">Annulla</button>
+        <span class="spacer"></span>
+        <button id="lock-ok" type="submit" class="accent">Apri</button>
+      </div>
+    </form>
+  </div>
+
   <header>
     <h1 id="h-title">Benvenuto in sofIA</h1>
     <p id="h-sub"></p>
@@ -179,6 +197,20 @@
         </label>
         <p class="hint">Scrivi lo stesso codice nella configurazione delle altre sofIA.
           Chi non lo conosce non le vede. Windows al primo avvio chiede se sofIA può usare la rete: consenti le reti private.</p>
+      </div>
+
+      <h2>Protezione</h2>
+      <label class="check"><input id="pw-enabled" type="checkbox"> Proteggi le Impostazioni con una password</label>
+      <p class="hint">Da quel momento le Impostazioni si aprono solo scrivendo la password.</p>
+      <div id="pw-fields" class="hidden">
+        <p id="pw-saved" class="hint hidden">C'è già una password: lascia vuoti i campi per tenerla.</p>
+        <label class="field">Password
+          <input id="pw1" type="password" autocomplete="new-password" spellcheck="false">
+        </label>
+        <label class="field">Scrivila di nuovo
+          <input id="pw2" type="password" autocomplete="new-password" spellcheck="false">
+        </label>
+        <p id="pw-error" class="hint error hidden"></p>
       </div>
 
       <h2>Riepilogo</h2>

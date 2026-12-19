@@ -381,6 +381,9 @@ function trayIcon() {
 
 // Chiosco: niente nascondi, dimensioni, aggiornamenti o esci; in più la scelta dello sfondo e dell'orologio.
 let kioskBackground = 'automatico';
+let kioskBackgroundReal = 'stanza'; // lo sfondo che si vede davvero («automatico» risolto): le finestre lo riprendono
+// Impostazioni ed editor riprendono lo sfondo di lei, sfocato dietro pannelli di vetro (renderer/vetro.js).
+const glassQuery = () => (KIOSK ? { query: { kiosk: '1', sfondo: kioskBackgroundReal } } : {});
 let kioskClock = 'digitale';
 const CLOCKS = [
   ['digitale', 'Digitale'], ['analogico', 'Analogico'], ['flip', 'A palette'], ['neon', 'Neon'],
@@ -647,7 +650,8 @@ function openSetup(firstRun) {
   });
   setupWin.removeMenu();
   setupWin.setupMode = firstRun ? 'first-run' : 'settings';
-  setupWin.loadFile(path.join(__dirname, 'renderer', 'setup.html'));
+  setupWin.unlocked = firstRun || !hasPassword();
+  setupWin.loadFile(path.join(__dirname, 'renderer', 'setup.html'), glassQuery());
   setupWin.once('ready-to-show', () => setupWin.show());
   setupWin.on('closed', () => {
     setupWin = null;
@@ -657,20 +661,62 @@ function openSetup(firstRun) {
   });
 }
 
+// ---------------------------------------------------------------- password delle Impostazioni
+// Facoltativa: chi apre le Impostazioni deve scriverla. Ne resta solo l'impronta (scrypt con sale), accanto ai
+// dati di Electron. Dimenticata? Si cancella il file (dal chiosco: via SSH) e le Impostazioni tornano libere.
+const crypto = require('crypto');
+const passwordFile = () => path.join(app.getPath('userData'), 'impostazioni-password.json');
+function hasPassword() {
+  try {
+    const p = JSON.parse(fs.readFileSync(passwordFile(), 'utf8'));
+    return typeof p.salt === 'string' && typeof p.hash === 'string';
+  } catch {
+    return false;
+  }
+}
+function setPassword(pw) {
+  if (pw === null) { fs.rmSync(passwordFile(), { force: true }); return; }
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(pw, salt, 32);
+  fs.writeFileSync(passwordFile(), JSON.stringify({ salt: salt.toString('hex'), hash: hash.toString('hex') }), { mode: 0o600 });
+}
+function checkPassword(pw) {
+  try {
+    const p = JSON.parse(fs.readFileSync(passwordFile(), 'utf8'));
+    const want = Buffer.from(p.hash, 'hex');
+    const got = crypto.scryptSync(String(pw), Buffer.from(p.salt, 'hex'), want.length);
+    return crypto.timingSafeEqual(want, got);
+  } catch {
+    return false;
+  }
+}
+
 function senderIsSetup(e) {
   return setupWin && !setupWin.isDestroyed() && e.sender === setupWin.webContents;
 }
 
-function setupHandle(channel, fn) {
+function setupHandle(channel, fn, { locked = false } = {}) {
   ipcMain.handle(channel, (e, ...args) => {
     if (!senderIsSetup(e)) throw new Error('non consentito');
+    if (!locked && !setupWin.unlocked) throw new Error('Impostazioni protette da password');
     return fn(e, ...args);
   });
 }
 
+// Con la password la finestra parte bloccata: finché non la sblocca qui, nessun'altra richiesta passa.
+setupHandle('setup:lock-state', () => ({ locked: !setupWin.unlocked, kiosk: KIOSK }), { locked: true });
+setupHandle('setup:unlock', async (_e, pw) => {
+  if (checkPassword(pw)) { setupWin.unlocked = true; return true; }
+  await new Promise((r) => setTimeout(r, 800)); // niente tentativi a raffica
+  return false;
+}, { locked: true });
+
 setupHandle('setup:info', async () => {
   const profile = JSON.parse(await runBackendTool(['profile']));
-  return { ...profile, mode: setupWin.setupMode, autostart: getAutostart(), platform: process.platform, dataDir: DATA_DIR, kiosk: KIOSK };
+  return {
+    ...profile, mode: setupWin.setupMode, autostart: getAutostart(), platform: process.platform, dataDir: DATA_DIR,
+    kiosk: KIOSK, has_password: hasPassword(),
+  };
 });
 
 setupHandle('setup:pick-model', async () => {
@@ -758,6 +804,16 @@ setupHandle('setup:run', async (e, opts) => {
   } catch (err) {
     send({ event: 'log', text: `Avvio automatico non impostato: ${err.message}` });
   }
+  // Password: { enabled: false } la toglie, { enabled: true, value } la cambia, senza value resta quella che c'è.
+  const pw = opts.password;
+  if (pw && typeof pw === 'object' && result?.event === 'done') {
+    try {
+      if (!pw.enabled) setPassword(null);
+      else if (typeof pw.value === 'string' && pw.value.length >= 4) setPassword(pw.value);
+    } catch (err) {
+      send({ event: 'log', text: `Password delle Impostazioni non salvata: ${err.message}` });
+    }
+  }
   return { ok: result?.event === 'done' };
 });
 
@@ -818,7 +874,7 @@ function openEditor() {
     },
   });
   editorWin.removeMenu();
-  editorWin.loadFile(path.join(__dirname, 'renderer', 'editor.html'));
+  editorWin.loadFile(path.join(__dirname, 'renderer', 'editor.html'), glassQuery());
   editorWin.once('ready-to-show', () => editorWin.show());
   editorWin.on('closed', () => { editorWin = null; });
 }
@@ -979,7 +1035,11 @@ ipcMain.on('panel-page', (e, url, rect) => { if (fromAvatar(e) && KIOSK) openPag
 ipcMain.on('panel-bounds', (e, rect) => { if (fromAvatar(e)) setPageBounds(rect); });
 ipcMain.on('panel-back', (e) => { if (fromAvatar(e) && pageView?.webContents.navigationHistory.canGoBack()) pageView.webContents.navigationHistory.goBack(); });
 ipcMain.on('panel-close', (e) => { if (fromAvatar(e)) closePage(); });
-ipcMain.on('background-changed', (e, name) => { if (fromAvatar(e)) kioskBackground = String(name); });
+ipcMain.on('background-changed', (e, name, real) => {
+  if (!fromAvatar(e)) return;
+  kioskBackground = String(name);
+  kioskBackgroundReal = /^[a-z]+$/.test(String(real)) ? String(real) : 'stanza';
+});
 // Look cambiato a voce: l'avatar l'ha già applicato, qui si salva (niente ricarica).
 ipcMain.on('look-save', (e, look) => {
   if (!fromAvatar(e)) return;
