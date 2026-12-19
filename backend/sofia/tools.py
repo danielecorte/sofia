@@ -915,6 +915,23 @@ class ToolBox:
         """Chiosco: niente browser, le pagine si aprono in un pannello accanto a lei."""
         def show_page(url: str) -> str:
             u = url.strip()
+            # Un file di sofIA (es. un PDF appena creato): nel chiosco si apre nel pannello come con «Guarda».
+            local = u[7:] if u.lower().startswith("file://") else u
+            if self.kiosk and re.search(r"\.(pdf|html?)$", local, re.I) and not local.lower().startswith(("http:", "https:")):
+                f = Path(local).expanduser()
+                docs = KIOSK_DOCS.resolve()
+                if not f.is_absolute():
+                    f = KIOSK_DOCS / f
+                try:
+                    f = f.resolve()
+                    f.relative_to(docs)
+                except (OSError, ValueError):
+                    f = docs / Path(local).name   # un percorso di un altro PC: cerca lo stesso nome in Documenti
+                if f.is_file():
+                    self.ui({"type": "panel", "kind": "doc", "file": str(f)})
+                    return f"Ho aperto {f.name} sullo schermo."
+                if u.lower().startswith("file://") or local.startswith(("/", "~")):
+                    return f"Non trovo {Path(local).name} in Documenti: posso aprire solo i file di quella cartella."
             if not u.lower().startswith(("http://", "https://")):
                 u = "https://" + u
             self.ui({"type": "panel", "kind": "page", "url": u})
@@ -923,7 +940,8 @@ class ToolBox:
         self._add(Tool(
             "show_page",
             "Apre una pagina web sullo schermo, in un pannello accanto a te (un sito, un video, una ricetta, una "
-            "mappa, un risultato trovato). L'utente la usa col dito e la chiude toccando te o la ×.",
+            "mappa, un risultato trovato). L'utente la usa col dito e la chiude toccando te o la ×. Nel chiosco apre "
+            "anche un PDF o una pagina HTML della cartella Documenti: passa il nome del file (es. viaggio.pdf).",
             _obj({"url": {"type": "string", "description": "Indirizzo della pagina"}}, ["url"]),
             show_page,
         ))

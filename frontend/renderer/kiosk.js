@@ -505,6 +505,7 @@ export function initKiosk({ send, fit }) {
     panel(msg) {
       if (msg.kind === 'calendar') showCalendar(msg);
       else if (msg.kind === 'page' && msg.url) showPage(msg.url);
+      else if (msg.kind === 'doc' && msg.file) showDoc(msg.file);
       else if (msg.kind === 'close') closePanel();
     },
     nowPlaying,
