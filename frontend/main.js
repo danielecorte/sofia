@@ -396,6 +396,18 @@ const BACKGROUNDS = [
   ['mare', 'Mare'], ['circuito', 'Circuito elettronico'], ['tinta', 'Tinta unita'],
 ];
 
+// Spegne il servizio di root del chiosco (installa_chiosco.sh, sistema.py): basta un file vuoto in richieste/.
+// Si chiede da qui e non dal backend, così il pulsante va anche se il backend è bloccato.
+const KIOSK_REQUESTS = '/var/lib/sofia-chiosco/richieste';
+function kioskPowerOff() {
+  try {
+    fs.writeFileSync(path.join(KIOSK_REQUESTS, 'spegni'), '');
+    console.log('[chiosco] spegnimento chiesto dal menu');
+  } catch (e) {
+    console.error('[chiosco] spegnimento non riuscito:', e.message);
+  }
+}
+
 function kioskMenuTemplate() {
   return [
     { label: 'Parla adesso', click: () => win.webContents.send('tray', 'wake') },
@@ -438,6 +450,14 @@ function kioskMenuTemplate() {
         version: app.getVersion(), author: AUTHOR, releases: RELEASES_PAGE, license: licenseText(),
       }),
     },
+    // Il sottomenu fa da conferma: un tocco per sbaglio non spegne.
+    ...(fs.existsSync(KIOSK_REQUESTS) ? [{
+      label: '⏻ Spegni',
+      submenu: [
+        { label: 'Sì, spegni', click: kioskPowerOff },
+        { label: 'Annulla', click: () => {} },
+      ],
+    }] : []),
   ];
 }
 
