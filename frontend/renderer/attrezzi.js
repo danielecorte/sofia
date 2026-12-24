@@ -5,6 +5,8 @@ const LABELS = {
   web_search: 'cerco sul web', web_fetch: 'leggo una pagina web',
   get_weather: 'guardo il meteo', set_timer: 'preparo il timer',
   read_calendar: 'guardo il calendario', show_calendar: 'apro il calendario',
+  add_calendar_event: 'segno sul calendario', change_calendar_event: 'modifico il calendario',
+  delete_calendar_event: 'cancello dal calendario',
   schedule_agenda_reading: "sistemo l'agenda", list_agenda_readings: "guardo l'agenda",
   cancel_agenda_reading: "sistemo l'agenda", set_agenda_reminders: 'sistemo i promemoria',
   play_music: 'cerco la musica', media: 'regolo la musica',

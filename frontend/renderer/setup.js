@@ -473,7 +473,7 @@ function addCalendarRow(name = '', url = '') {
   n.value = name;
   const u = document.createElement('input');
   u.type = 'password'; // è un indirizzo segreto
-  u.placeholder = 'https://calendar.google.com/calendar/ical/…/basic.ics';
+  u.placeholder = 'https://…/basic.ics oppure …@group.calendar.google.com';
   u.className = 'cal-url';
   u.spellcheck = false;
   u.autocomplete = 'off';
@@ -497,8 +497,8 @@ function calendarList() {
 }
 
 function checkCalendars() {
-  const bad = calendarList().find((c) => !/^(https?|webcal):\/\/\S+$/i.test(c.url) || !c.name);
-  $('cal-error').textContent = bad ? `Calendario «${bad.name || bad.url}»: servono il nome e un indirizzo che inizia con https://` : '';
+  const bad = calendarList().find((c) => !/^((https?|webcal):\/\/\S+|[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+)$/i.test(c.url) || !c.name);
+  $('cal-error').textContent = bad ? `Calendario «${bad.name || bad.url}»: servono il nome e un indirizzo https:// (o l'ID di un calendario Google)` : '';
   $('cal-error').classList.toggle('hidden', !bad);
   return !bad;
 }

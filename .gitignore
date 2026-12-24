@@ -7,6 +7,7 @@ config.yaml
 .env
 workspace.json
 calendari.json
+google_calendario.json
 agenda.json
 __pycache__/
 backend/dist/

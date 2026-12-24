@@ -80,7 +80,7 @@ def cmd_setup() -> int:
             return 1
         for c in cals:
             if not calendars.valid_url(str(c.get("url", ""))):
-                emit("error", message=f"Indirizzo del calendario «{c.get('name', '')}» non valido (deve iniziare con https://).")
+                emit("error", message=f"Indirizzo del calendario «{c.get('name', '')}» non valido (serve un indirizzo https:// o l'ID di un calendario Google).")
                 return 1
     if ha and ha.get("enabled"):
         from .homeassistant import normalize_url, valid_url
@@ -163,6 +163,30 @@ def cmd_verify_ha() -> int:
     return 0
 
 
+def cmd_verify_calendar() -> int:
+    """Prova l'accesso ai calendari Google configurati (o all'ID scritto sullo standard input)."""
+    import datetime as dt
+
+    from .calendars import Calendars
+    from .gcalendar import GoogleCalendar, is_calendar_id
+
+    given = "" if sys.stdin.isatty() else sys.stdin.read().strip()
+    if given and not is_calendar_id(given):
+        print(json.dumps({"ok": False, "message": "ID del calendario non valido."}, ensure_ascii=False))
+        return 1
+    sources = [{"name": "Famiglia", "url": given}] if given else Calendars.google_sources()
+    google, now, results = GoogleCalendar(), dt.datetime.now(), []
+    for s in sources:
+        try:
+            items, role = google.list(s["url"], now, now + dt.timedelta(days=30))
+            results.append({"name": s["name"], "ok": True, "events": len(items), "can_write": role in ("writer", "owner")})
+        except Exception as e:  # noqa: BLE001
+            results.append({"name": s["name"], "ok": False, "message": str(e)})
+    ok = bool(results) and all(r["ok"] for r in results)
+    print(json.dumps({"ok": ok, "calendars": results}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
 def _read_json() -> dict:
     try:
         req = json.loads(sys.stdin.read() or "{}")
@@ -199,7 +223,7 @@ def cmd_selftest() -> int:
     for mod in ("numpy", "sounddevice", "ctranslate2", "faster_whisper", "onnxruntime", "kokoro_onnx",
                 "piper", "anthropic", "openai", "websockets", "yaml", "psutil", "pptx", "docx", "markdown",
                 "icalendar", "recurring_ical_events", "sofia.mood", "sofia.family", "sofia.voiceid",
-                "sofia.spotify", "sofia.player"):
+                "sofia.spotify", "sofia.player", "cryptography.hazmat.primitives.asymmetric.padding", "sofia.gcalendar"):
         try:
             importlib.import_module(mod)
             results[mod] = "ok"
@@ -258,6 +282,8 @@ def run(argv: list[str]) -> int:
         return cmd_verify_key()
     if cmd == "verify-ha":
         return cmd_verify_ha()
+    if cmd == "verify-calendar":
+        return cmd_verify_calendar()
     if cmd == "setup":
         return cmd_setup()
     if cmd == "list-models":

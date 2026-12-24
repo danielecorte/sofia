@@ -1,0 +1,85 @@
+/* Calendario da parete del chiosco (calendario.js). */
+#panel.con-parete { background: none; box-shadow: none; }
+#panel.con-parete > header { display: none; }
+#panel.con-parete .panel-body { padding: 0; overflow: hidden; }
+
+.parete { position: relative; height: 100%; padding: 6px 14px 14px; box-sizing: border-box; color: #2b2233; }
+.par-appeso { position: relative; height: 100%; display: flex; flex-direction: column; transform-origin: 50% 0; }
+.arriva .par-appeso { animation: par-appendi 1.1s ease-out; }
+@keyframes par-appendi {
+  0% { transform: translateY(-105%) rotate(0); }
+  45% { transform: translateY(0) rotate(1.3deg); }
+  65% { transform: rotate(-0.8deg); }
+  85% { transform: rotate(0.3deg); }
+  100% { transform: none; }
+}
+/* Chiodo e filo. */
+.par-filo { height: 30px; flex: none; position: relative; }
+.par-filo::before { content: ''; position: absolute; left: 50%; top: 7px; width: 34px; height: 34px;
+  border: solid #4a4038; border-width: 2px 0 0 2px; transform: translateX(-50%) scaleX(2.6) rotate(45deg); }
+.par-filo::after { content: ''; position: absolute; left: 50%; top: 0; width: 13px; height: 13px; margin-left: -6.5px;
+  border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #a9a9b2 45%, #55555e);
+  box-shadow: 1px 3px 3px rgba(0, 0, 0, 0.35); }
+.par-anelli { display: flex; justify-content: space-around; padding: 0 16px; height: 18px; margin-bottom: -9px;
+  position: relative; z-index: 1; flex: none; }
+.par-anelli i { width: 8px; height: 18px; border-radius: 5px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(90deg, #77777f, #f4f4f8 45%, #85858e); }
+.par-foglio { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: #fffdf7;
+  border-radius: 6px; box-shadow: 0 3px 0 -1px #efeadd, 0 6px 0 -2px #ddd6c5, 0 14px 26px rgba(30, 15, 40, 0.4); }
+
+.par-testa { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 10px 8px 18px; color: white;
+  background: linear-gradient(105deg, var(--scuro) 45%, var(--chiaro)); }
+.par-nome { flex: 1; min-width: 0; line-height: 1.1; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.par-nome strong { font-size: 32px; text-transform: capitalize; }
+.par-nome span { font-size: 21px; margin-left: 9px; }
+.par-nome small { display: block; font-size: 16px; margin-top: 2px; }
+.par-figure { font-size: 34px; white-space: nowrap; margin-right: 6px; }
+.par-btn { width: 50px; height: 50px; border: 0; border-radius: 14px; background: rgba(40, 15, 35, 0.32); color: white;
+  font-size: 31px; line-height: 1; cursor: pointer; }
+.par-btn:active { background: rgba(40, 15, 35, 0.55); }
+.par-btn:disabled { opacity: 0.35; }
+
+.par-settimana { flex: 1; min-height: 0; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); }
+.par-casella { display: flex; flex-direction: column; min-height: 0; padding: 5px 6px 4px; cursor: pointer;
+  border: solid #e3dccb; border-width: 0 1px 1px 0; }
+.par-casella.passato { opacity: 0.72; }
+.par-casella.oggi { background: #fff2c9; }
+.par-data { flex: none; display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.par-data b { font-size: 24px; line-height: 32px; min-width: 32px; text-align: center; }
+.par-data span { font-size: 15px; color: #6d6478; }
+.oggi .par-data b { background: #cf2f3f; color: white; border-radius: 50%; }
+.festa:not(.oggi) .par-data b { color: #cf2f3f; }
+.par-lista { flex: 1; min-height: 0; overflow: hidden; }
+.par-imp { border-left: 7px solid var(--chi); background: color-mix(in srgb, var(--chi) 24%, white); border-radius: 5px;
+  padding: 2px 5px 3px; margin-bottom: 4px; line-height: 1.2; }
+.par-chi { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; font-size: 14px; }
+/* Scurito: il giallo banana su fondo chiaro non si leggerebbe. */
+.par-chi b { color: color-mix(in srgb, var(--chi) 55%, black); }
+.par-ora { font-weight: 600; }
+.par-cosa { font-size: 16px; overflow-wrap: anywhere; }
+.par-lista .par-cosa { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.par-altri { font-size: 14px; font-weight: 600; color: #6d6478; padding-left: 9px; }
+
+.par-mese { padding: 7px 8px; background: #f8f3e6; min-height: 0; }
+.par-griglia { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 1fr; height: 100%; text-align: center;
+  align-items: center; font-size: 13px; }
+.par-griglia i { font-style: normal; font-weight: 700; color: var(--scuro); }
+.par-griglia span { position: relative; line-height: 22px; }
+.par-griglia .fuori { color: #b3aa98; }
+.par-griglia .qui { background: color-mix(in srgb, var(--chiaro) 55%, white); }
+.par-griglia .oggi { font-weight: 700; color: #cf2f3f; }
+.par-griglia .pieno::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 4px; height: 4px;
+  margin-left: -2px; border-radius: 50%; background: var(--scuro); }
+
+/* Un giorno in grande. */
+.par-velo { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center;
+  background: rgba(30, 15, 40, 0.45); }
+.par-giorno { width: 78%; max-height: 84%; overflow-y: auto; box-sizing: border-box; padding: 16px 20px; background: #fffdf7;
+  border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.par-giorno h2 { margin: 0 0 10px; font-size: 26px; color: var(--scuro); }
+.par-giorno h2::first-letter { text-transform: uppercase; }
+.par-giorno .par-imp { padding: 7px 12px; margin-bottom: 9px; }
+.par-giorno .par-chi { font-size: 18px; }
+.par-giorno .par-cosa { font-size: 22px; }
+.par-nota { font-size: 16px; color: #5d5468; white-space: pre-line; overflow-wrap: anywhere; margin-top: 3px; }
+.par-vuoto { font-size: 19px; color: #6d6478; }

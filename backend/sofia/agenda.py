@@ -156,7 +156,8 @@ def compose(cal: Calendars, plan: Plan, now: dt.datetime | None = None) -> str |
     greeting = "Buongiorno" if now.hour < 12 else "Buon pomeriggio" if now.hour < 18 else "Buonasera"
     if len(groups) == 1:
         name, items = next(iter(groups.items()))
-        return f"{greeting}! {when.capitalize()} {name} ha: {_items(items)}."
+        verb = "hanno" if len(items[0].people) > 1 else "ha"
+        return f"{greeting}! {when.capitalize()} {name} {verb}: {_items(items)}."
     return f"{greeting}! Ecco gli impegni di {when}. " + " ".join(f"{n}: {_items(i)}." for n, i in groups.items())
 
 

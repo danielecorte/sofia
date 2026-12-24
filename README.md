@@ -230,11 +230,30 @@ Home Assistant, anche i suoi calendari sono letti. Gli indirizzi stanno in `cale
 (sono segreti: chi li ha può leggere il calendario).
 
 - *"Cosa ho domani?"*, *"cosa fa Mario sabato?"*: legge gli impegni.
+- *"Fammi vedere il calendario"* (chiosco): apre un calendario da parete con gli impegni della settimana. ‹ e ›
+  sfogliano le settimane, un tocco su un giorno lo apre in grande con luogo e note.
 - *"Ogni mattina alle 8 leggimi gli impegni di oggi"*, *"la sera alle 21 dimmi cosa ha Anna domani"*: all'orario
   scelto li legge da sola (se non ce ne sono, sta zitta). *"Quali letture hai programmato?"*, *"cancella la seconda"*.
 - *"Avvisami 15 minuti prima di ogni impegno"*: *"Mario, tra 15 minuti: dentista"*.
 
 Le letture programmate stanno in `agenda.json`.
+
+### Un calendario Google di famiglia, anche in scrittura
+
+Con l'API di Google Calendar basta un solo calendario per tutti, con i titoli scritti così: `🦷 Mario - Dentista`
+(icona, persona, trattino, impegno; anche `Mario e Anna - …` o `Tutti - …`). sofIA capisce di chi è ogni impegno,
+vede le novità entro un minuto e può aggiungere, spostare e cancellare (per spostare e cancellare chiede conferma).
+
+1. Su [console.cloud.google.com](https://console.cloud.google.com) crea un progetto e attiva la **Google Calendar API**.
+2. *IAM e amministrazione → Account di servizio → Crea account di servizio* (nessun ruolo). Poi, nell'account:
+   *Chiavi → Aggiungi chiave → Crea nuova chiave → JSON*.
+3. Salva il file scaricato come `google_calendario.json` nella cartella dei dati (è segreto, come una password).
+4. In Google Calendar: *Impostazioni* → il calendario → *Condividi con persone specifiche* → l'indirizzo dell'account
+   di servizio (`…gserviceaccount.com`), con *Apportare modifiche agli eventi*.
+5. Nella stessa pagina copia l'**ID calendario** (`…@group.calendar.google.com`) e mettilo in *Opzioni → Calendari* al
+   posto dell'indirizzo iCal. Poi riavvia sofIA.
+
+`python -m sofia verify-calendar` controlla chiave, condivisione e permesso di scrittura.
 
 ## Umore e persone di casa
 
