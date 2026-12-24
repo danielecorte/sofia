@@ -146,6 +146,21 @@ function strawHat(r) {
   return g;
 }
 
+/** Microfono da karaoke lungo +Y: la mano lo tiene all'origine, la griglia è in alto. */
+function microphone() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.012, 0.15, 18), toon('#d9467f'));
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.019, 0.014, 18), toon('#f3d36b'));
+  ring.position.y = 0.08;
+  const grille = new THREE.Mesh(new THREE.SphereGeometry(0.029, 18, 14), toon('#c9ccd6'));
+  grille.position.y = 0.105;
+  const net = new THREE.Mesh(new THREE.SphereGeometry(0.0296, 12, 8),
+    new THREE.MeshBasicMaterial({ color: 0x5b5f70, wireframe: true }));
+  net.position.copy(grille.position);
+  g.add(body, ring, grille, net);
+  return g;
+}
+
 /** Muffola tonda che copre il pugno chiuso, con il pollice a parte e il polsino. Assi come la mano a riposo:
  *  X lungo le dita, Y il dorso, Z la larghezza delle nocche. Posizionata a ogni fotogramma (update). */
 function mittenFist() {
@@ -241,11 +256,21 @@ export function createAccessories(vrm) {
   flowers.userData.k = 0;
   vrm.scene.parent?.add(flowers);
   const hand = new THREE.Vector3();
+  // Microfono del karaoke: nel pugno destro, puntato verso la bocca.
+  const mic = microphone();
+  mic.visible = false;
+  mic.userData.k = 0;
+  vrm.scene.parent?.add(mic);
+  let micWanted = false;
+  const mouthLocal = new THREE.Vector3(0, 0, 0);   // la bocca, nelle coordinate della testa
+  if (norm('head')) norm('head').worldToLocal(mouthLocal.set(info.cx, eyeY - 0.075, eyeZ));
+  const mouthPos = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
   let wanted = new Set();
   return {
     set(names) { wanted = new Set(names); },
     has: (name) => wanted.has(name),
+    holdMic(on) { micWanted = on; },
     /** Comparsa e scomparsa con un piccolo «pop»; i fiori seguono la mano sinistra. */
     update(dt) {
       const k = 1 - Math.exp(-6 * dt);
@@ -299,6 +324,21 @@ export function createAccessories(vrm) {
         flowers.rotation.set(0.25, 0, 0.15);   // un po' verso chi guarda e in fuori
         flowers.scale.setScalar(Math.max(0.0001, flowers.userData.k));
       }
+      mic.userData.k += ((micWanted ? 1 : 0) - mic.userData.k) * k;
+      mic.visible = mic.userData.k > 0.01;
+      if (mic.visible && norm('rightHand')) {
+        acc.set(0, 0, 0);
+        let n = 0;
+        for (const b of ['IndexProximal', 'LittleProximal', 'MiddleIntermediate', 'MiddleDistal']) {
+          const o = norm('right' + b);
+          if (o) { acc.add(o.getWorldPosition(tmp)); n++; }
+        }
+        if (n) acc.multiplyScalar(1 / n); else norm('rightHand').getWorldPosition(acc);
+        norm('head')?.localToWorld(mouthPos.copy(mouthLocal));
+        mic.position.copy(acc);
+        mic.quaternion.setFromUnitVectors(UP, mouthPos.sub(acc).normalize());
+        mic.scale.setScalar(Math.max(0.0001, mic.userData.k));
+      }
     },
     dispose() {
       for (const objs of Object.values(items)) for (const o of objs) {
@@ -306,6 +346,7 @@ export function createAccessories(vrm) {
         o.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); });
       }
       flowers.removeFromParent();
+      mic.removeFromParent();
       for (const m of mitts) m.group.removeFromParent();
     },
   };

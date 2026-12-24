@@ -13,8 +13,9 @@
 //    di Natale dal 1° dicembre all'Epifania e la stanza nel resto dell'anno. Si sceglie a voce o dal menu.
 // Con un pannello aperto lei si sposta nella colonna a destra e continua a parlare; toccandola si torna a lei.
 
+import { initKaraoke } from './karaoke.js';
 import { initWidgets } from './widgets.js';
-import { initSystemUpdates } from './aggiornamenti.js';
+import { initSofiaUpdate, initSystemUpdates } from './aggiornamenti.js';
 
 const DAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre',
@@ -165,6 +166,7 @@ export function initKiosk({ send, fit, onWeather }) {
 
   const widgets = initWidgets({ onWeather });
   const systemUpdates = initSystemUpdates({ send });
+  initSofiaUpdate();
 
   // ------------------------------------------------------------ pannello
   const panel = el('section', 'hidden');
@@ -286,7 +288,12 @@ export function initKiosk({ send, fit, onWeather }) {
     return b;
   };
   const pauseBtn = mkBtn('⏸', 'play_pausa', 'Pausa');
-  music.append(note, pauseBtn, mkBtn('⏭', 'successivo', 'Brano successivo'), mkBtn('⏹', 'stop', 'Ferma la musica'));
+  const karaoke = initKaraoke(send, (on) => {
+    if (on) closePanel();
+    document.body.classList.toggle('karaoke-on', on);
+    fit(); // lei si sposta a destra, come con i pannelli
+  });
+  music.append(note, karaoke.button, pauseBtn, mkBtn('⏭', 'successivo', 'Brano successivo'), mkBtn('⏹', 'stop', 'Ferma la musica'));
   document.body.append(music);
 
   function nowPlaying(msg) {
@@ -510,6 +517,7 @@ export function initKiosk({ send, fit, onWeather }) {
       else if (msg.kind === 'close') closePanel();
     },
     nowPlaying,
+    karaoke,
     systemUpdates,
   };
 }

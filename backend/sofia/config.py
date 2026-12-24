@@ -85,6 +85,7 @@ DEFAULTS: dict[str, Any] = {
     "spotify": {
         "client_id": "",           # app su developer.spotify.com (Premium); «collega Spotify» fa l'accesso
         "device": "",              # dispositivo Spotify Connect su cui suonare (sul chiosco: «sofIA»)
+        "default_account": "",     # di chi è l'account da usare se non riconosce chi parla (o chi parla non ne ha uno)
         "redirect_port": 8768,     # ritorno dell'accesso: http://127.0.0.1:8768/callback
     },
     "tools": {

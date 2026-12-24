@@ -3,6 +3,7 @@
 // temporale; di sera si fa buio (alba e tramonto veri), con stelle e luna. Gli strati dietro di lei tingono solo lo
 // sfondo; quelli davanti (nebbia, notte leggera, lampo) anche lei, ma poco.
 import * as THREE from 'three';
+import { sunAt } from './sole.js';
 
 const DAY_FALLBACK = { sunrise: 7 * 60, sunset: 17 * 60 };   // minuti, finché non arrivano i dati veri
 
@@ -112,6 +113,23 @@ export function createSky({ scene, camera, canvas, bone }) {
     return { night, dusk: Math.min(1, dusk), rise, set };
   }
 
+  // Il sole segue l'ora (ogni 30 secondi, un paio di pixel per volta). Col meteo disegnato spento resta fermo.
+  function moveSun(kind, night) {
+    const now = new Date();
+    const t = skyTime(now);
+    const m = state.on ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : t.rise + (t.set - t.rise) * 0.7;
+    const s = sunAt(m, t.rise, t.set, document.body.dataset.sfondo);
+    const seen = !state.on || kind === 'sereno' || kind === 'poco';
+    const css = document.body.style;
+    css.setProperty('--sole-x', s.x.toFixed(2));
+    css.setProperty('--sole-y', s.y.toFixed(2));
+    css.setProperty('--sole-r', String(s.size));
+    css.setProperty('--sole-c', s.color);
+    css.setProperty('--sole-raggi', s.rays.toFixed(2));
+    css.setProperty('--sole-a', (s.size && seen ? 1 - night : 0).toFixed(2));
+  }
+  new MutationObserver(() => apply()).observe(document.body, { attributes: true, attributeFilter: ['data-sfondo'] });
+
   function apply() {
     const w = state.weather;
     const kind = w?.kind || 'sereno', code = w?.code ?? 0;
@@ -129,6 +147,7 @@ export function createSky({ scene, camera, canvas, bone }) {
     // Velo sullo sfondo: grigio col brutto tempo, blu notte di sera (e arancio al tramonto).
     const grey = !state.on ? 0 : kind === 'coperto' ? 0.25 : kind === 'nebbia' ? 0.3 : wet ? 0.38 : 0;
     const n = state.on ? state.night : 0;
+    moveSun(kind, n);
     veil.style.background = `linear-gradient(to bottom, rgba(12,16,48,${(0.72 * n).toFixed(3)}), rgba(20,24,60,${(0.55 * n).toFixed(3)})),`
       + `linear-gradient(to top, rgba(255,140,80,${(0.35 * state.dusk * (state.on ? 1 : 0)).toFixed(3)}), rgba(255,140,80,0) 60%),`
       + `linear-gradient(rgba(90,100,115,${grey.toFixed(3)}), rgba(90,100,115,${grey.toFixed(3)}))`;

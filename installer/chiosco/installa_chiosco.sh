@@ -6,7 +6,7 @@
 # Da root (su - oppure sudo):
 #   sh installa_chiosco.sh                    installa (o reinstalla) tutto
 #   sh installa_chiosco.sh --deb FILE.deb     usa un pacchetto sofia-chiosco già scaricato
-#   sh installa_chiosco.sh --aggiorna         aggiorna sofIA, yt-dlp, deno e spotifyd (lo fa da solo ogni notte)
+#   sh installa_chiosco.sh --aggiorna         aggiorna sofIA, yt-dlp, deno e Soloist (lo fa da solo ogni notte)
 #   sh installa_chiosco.sh --utente NOME      utente del chiosco (predefinito: sofia, creato se manca)
 #   sh installa_chiosco.sh --servizi          solo il servizio degli aggiornamenti di Debian (vedi sotto)
 # Una copia resta in /usr/local/sbin/sofia-chiosco-aggiorna (la usa l'aggiornamento notturno).
@@ -14,7 +14,7 @@
 # Cosa fa:
 #   - installa cage, l'audio (PipeWire), mpv, i caratteri e l'ultima sofIA chiosco (il .deb dalle Release);
 #   - yt-dlp e deno dalle loro release ufficiali (quelli di Debian invecchiano e YouTube cambia spesso);
-#   - spotifyd: sofIA lo usa per comparire su Spotify come «sofIA (Anna)», uno per ogni persona che collega
+#   - Spotify Soloist: sofIA lo usa per comparire su Spotify come «sofIA (Anna)», uno per ogni persona che collega
 #     il suo account (serve Premium; la prima volta ognuno sceglie il suo dal telefono);
 #   - crea l'utente del chiosco, con accesso automatico sulla console 1, che avvia sofIA sotto cage;
 #     se sofIA si chiude, riparte da sola;
@@ -94,23 +94,43 @@ installa_deno() {
   fi
 }
 
-installa_spotifyd() {
-  # Il chiosco come dispositivo Spotify Connect. Si aggiorna solo se GitHub ha una versione nuova.
-  nuova=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/Spotifyd/spotifyd/releases/latest) || return 0
-  nuova=${nuova##*/}
-  if [ -x /usr/local/bin/spotifyd ] && [ "$(cat /usr/local/lib/spotifyd.versione 2>/dev/null)" = "$nuova" ]; then
-    return 0
-  fi
-  log "Scarico spotifyd $nuova"
-  base="https://github.com/Spotifyd/spotifyd/releases/download/$nuova/spotifyd-linux-x86_64-default"
-  curl -fL --retry 3 -o "$TMP/spotifyd.tar.gz" "$base.tar.gz"
-  curl -fL --retry 3 -o "$TMP/spotifyd.sha512" "$base.sha512"
-  ( cd "$TMP" && echo "$(cut -d' ' -f1 spotifyd.sha512)  spotifyd.tar.gz" | sha512sum -c --quiet ) || {
-    echo "spotifyd: il file scaricato non corrisponde alla firma, non lo installo."; return 0; }
-  tar xzf "$TMP/spotifyd.tar.gz" -C "$TMP" spotifyd
-  install -m 755 "$TMP/spotifyd" /usr/local/bin/spotifyd
-  mkdir -p /usr/local/lib && echo "$nuova" > /usr/local/lib/spotifyd.versione
-  RIAVVIA_SPOTIFYD=1
+installa_soloist() {
+  # Spotify Soloist, il riproduttore ufficiale: il chiosco come dispositivo Spotify Connect. Ogni versione scade dopo
+  # 90 giorni: si riscarica dal sito di Spotify quando quella installata ha più di due settimane.
+  if [ -x /usr/local/bin/soloist ] && [ -z "$(find /usr/local/bin/soloist -mtime +14)" ]; then return 0; fi
+  log "Scarico Spotify Soloist"
+  mkdir -p "$TMP/soloist"
+  curl -fL --retry 3 -o "$TMP/soloist.tar.gz" https://soloist-builds.spotifycdn.com/soloist_release_x86_64.tar.gz &&
+    tar xzf "$TMP/soloist.tar.gz" -C "$TMP/soloist" --no-same-owner soloist &&
+    "$TMP/soloist/soloist" --version || { echo "soloist: aggiornamento non riuscito, tengo la versione attuale."; return 0; }
+  install -m 755 "$TMP/soloist/soloist" /usr/local/bin/soloist
+  rm -f /usr/local/bin/spotifyd /usr/local/lib/spotifyd.versione   # usato fino alla 0.1.17
+  # Quelli accesi hanno ancora la versione vecchia: sofIA li fa ripartire da sola entro mezzo minuto.
+  pkill -u "$UTENTE" -x soloist || true
+}
+
+# La chiave di Soloist è personale: ognuno la crea su developer.spotify.com/dashboard/soloist e la salva così.
+comando_chiave_soloist() {
+  cat > /usr/local/bin/sofia-soloist-chiave <<FINE
+#!/bin/bash
+# Salva la chiave di Spotify Soloist di una persona, senza mostrarla: sofia-soloist-chiave daniele
+UTENTE="$UTENTE"
+FINE
+  cat >> /usr/local/bin/sofia-soloist-chiave <<'FINE'
+CASA=$(getent passwd "$UTENTE" | cut -d: -f6)
+nome=$(printf '%s' "${1:-}" | tr 'A-Z' 'a-z')
+[[ "$nome" =~ ^[a-z0-9-]+$ ]] || { echo "Uso: sofia-soloist-chiave NOME (es. daniele)"; exit 2; }
+read -rsp "Incolla la chiave di Soloist di $nome (non si vede) e premi Invio: " chiave; echo
+[ -n "$chiave" ] || { echo "Nessuna chiave: non ho cambiato niente."; exit 1; }
+B="$CASA/.config/sofIA-chiosco/soloist"
+install -d -o "$UTENTE" -g "$UTENTE" -m 700 "$B" "$B/$nome"
+if printf '%s\n' "$chiave" | runuser -u "$UTENTE" -- env HOME="$CASA" soloist setup-api-key --data-dir "$B/$nome" >/dev/null 2>&1; then
+  echo "Chiave salvata per $nome."
+else
+  echo "Soloist non ha accettato la chiave: controlla di averla copiata tutta."; exit 1
+fi
+FINE
+  chmod 755 /usr/local/bin/sofia-soloist-chiave
 }
 
 # ------------------------------------------------------------------ sofIA (edizione chiosco)
@@ -141,6 +161,41 @@ versione_installata() {
   dpkg-query -W -f '${Version}' sofia-chiosco 2>/dev/null || true
 }
 
+# Avanzamento dell'aggiornamento di sofIA, per la barra sullo schermo (frontend/renderer/aggiornamenti.js).
+# stato_sofia STATO PROGRESSO: scarico, installo, riavvio, fatto o errore; il progresso va da 0 a 100 in ogni fase.
+stato_sofia() {
+  [ -d "$STATO_DIR" ] || return 0
+  printf '{"stato": "%s", "versione": "%s", "progresso": %d, "aggiornato": %d}\n' \
+    "$1" "${nuova_sofia:-}" "$2" "$(date +%s)" > "$STATO_DIR/sofia.json.tmp" || return 0
+  chmod 644 "$STATO_DIR/sofia.json.tmp"
+  mv "$STATO_DIR/sofia.json.tmp" "$STATO_DIR/sofia.json"
+}
+
+scarica_sofia() {
+  totale=$(curl -fsSIL --max-time 30 "$1" | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }') || totale=0
+  stato_sofia scarico 0
+  curl -fsSL --retry 3 -o "$TMP/sofia.deb" "$1" &
+  scarico=$!
+  while kill -0 "$scarico" 2>/dev/null; do
+    presi=$(stat -c %s "$TMP/sofia.deb" 2>/dev/null) || presi=0
+    if [ "${totale:-0}" -gt 0 ]; then stato_sofia scarico $((presi * 100 / totale)); fi
+    sleep 1
+  done
+  wait "$scarico"
+}
+
+# apt racconta l'avanzamento sul descrittore 3: «pmstatus:pacchetto:percentuale:descrizione».
+installa_deb() {
+  stato_sofia installo 0
+  exec 4>&1
+  { if apt-get install -y -o APT::Status-Fd=3 "$TMP/sofia.deb" 3>&1 >&4; then echo si > "$TMP/installata"; fi; } |
+    while IFS=: read -r tipo _ pct _; do
+      if [ "$tipo" = pmstatus ]; then stato_sofia installo "${pct%%[.,]*}"; fi
+    done
+  exec 4>&-
+  [ -f "$TMP/installata" ]
+}
+
 # Restituisce 0 se ha installato una versione nuova.
 installa_sofia() {
   if [ -n "$DEB" ]; then
@@ -157,9 +212,10 @@ installa_sofia() {
       return 1
     fi
     log "Scarico sofIA $nuova"
-    curl -fL --retry 3 -o "$TMP/sofia.deb" "$url"
+    nuova_sofia=$nuova
+    scarica_sofia "$url" || { echo "sofIA: scaricamento non riuscito."; stato_sofia errore 0; return 1; }
   fi
-  apt-get install -y "$TMP/sofia.deb"
+  installa_deb || { echo "sofIA: installazione non riuscita."; stato_sofia errore 0; return 1; }
   return 0
 }
 
@@ -490,14 +546,16 @@ if [ "$SERVIZI" -eq 1 ]; then
   exit 0
 fi
 
-RIAVVIA_SPOTIFYD=0
 if [ "$AGGIORNA" -eq 1 ]; then
   installa_ytdlp
   installa_deno
-  installa_spotifyd
-  if installa_sofia || [ "$RIAVVIA_SPOTIFYD" -eq 1 ]; then
-    log "sofIA (o spotifyd) aggiornata: la riavvio"
+  installa_soloist
+  comando_chiave_soloist
+  if installa_sofia; then
+    log "sofIA aggiornata: la riavvio"
+    if [ -f "$TMP/installata" ]; then stato_sofia riavvio 100; fi
     riavvia_chiosco
+    if [ -f "$TMP/installata" ]; then stato_sofia fatto 100; fi
   fi
   aggiorna_script
   exit 0
@@ -530,7 +588,8 @@ for dev in /sys/class/net/wl*; do [ -e "$dev" ] && iw dev "${dev##*/}" set power
 
 installa_ytdlp
 installa_deno
-installa_spotifyd
+installa_soloist
+comando_chiave_soloist
 installa_sofia || true
 if ! command -v sofia-chiosco >/dev/null; then
   echo "sofIA non risulta installata: controlla gli errori qui sopra."
@@ -620,7 +679,7 @@ chown -R "$UTENTE:" "$CASA/.config/wireplumber"
 chown "$UTENTE:" "$CASA/.config"
 chown -R "$UTENTE:" "$CASA/.config/pipewire"
 
-# spotifyd lo avvia sofIA: un dispositivo «sofIA (nome)» per ogni persona che collega il suo Spotify.
+# Soloist lo avvia sofIA: un dispositivo «sofIA (nome)» per ogni persona che collega il suo Spotify.
 # Un vecchio servizio fisso (prime versioni dello script) terrebbe occupato l'audio: via.
 rm -f "$CASA/.config/systemd/user/spotifyd.service" "$CASA/.config/systemd/user/default.target.wants/spotifyd.service"
 

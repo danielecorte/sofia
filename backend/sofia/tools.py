@@ -321,6 +321,7 @@ class ToolBox:
     render_pdf: Callable[[str], bytes] | None = None  # HTML -> PDF, fornito dall'assistente (via Electron)
     network: Any = None  # rete di sofIA (network.Network), se attiva
     ui: Callable[[dict], None] = lambda msg: None  # messaggi all'avatar (pannelli del chiosco, brano in corso)
+    karaoke: Any = None  # karaoke.Karaoke, sul chiosco
     player: Any = None   # lettore musicale in uso (player.Player o spotify.Spotify), se c'è
     who: Callable[[], str] = lambda: ""  # nome di chi sta parlando (persone di casa), "" se non lo sa
     avatar_parts: list = field(default_factory=list)  # parti ricolorabili dell'avatar [{id, label}], le manda lui
@@ -390,13 +391,13 @@ class ToolBox:
                 if music and action != "muto":
                     return self.player.control(action, level)
                 if action == "stop":
-                    return "Non sto suonando niente."
+                    return "Non sto suonando niente: è già ferma."
                 return media(action, level)
 
             self._add(Tool(
                 "media",
                 "Controlla audio e musica: alza/abbassa il volume («alza la musica», «abbassa un po'»: di 15 punti, "
-                "o di level se dice quanto), volume preciso (0-100), muto, play/pausa, brano successivo/precedente, "
+                "o di level se dice quanto), volume preciso (0-100), muto (solo se lo chiede: toglie tutto l'audio, anche la tua voce), play/pausa, brano successivo/precedente, "
                 "stop (ferma la musica). Con la musica accesa il volume è quello della musica. Il risultato dice il "
                 "livello raggiunto: puoi dirlo in breve.",
                 _obj({
@@ -910,6 +911,19 @@ class ToolBox:
             props["person"] = {"type": "string",
                                "description": "Account Spotify di chi (solo se lo dice, es. «di Anna»; vuoto: chi parla)"}
         self._add(Tool("play_music", desc, _obj(props, []), play_music))
+
+        if self.kiosk:  # il testo scorre accanto alla barra del brano, che c'è solo sul chiosco
+            from .karaoke import Karaoke
+            self.karaoke = Karaoke(lambda: self.player, lambda msg: self.ui(msg))
+            self._add(Tool(
+                "karaoke",
+                "Modalità karaoke: mostra sullo schermo il testo della canzone che sta suonando, a tempo («facciamo il "
+                "karaoke», «fammi vedere il testo», «basta karaoke»). Se non suona niente chiedi quale canzone, oppure "
+                "se l'ha detta falla partire prima con play_music. Rispondi con una frase brevissima, perché mentre "
+                "parli la musica si abbassa, e non recitare mai il testo della canzone.",
+                _obj({"on": {"type": "boolean", "description": "true per aprirlo, false per chiuderlo"}}, ["on"]),
+                lambda on=True: self.karaoke.start() if on else self.karaoke.stop(),
+            ))
 
     def _add_panel_tools(self):
         """Chiosco: niente browser, le pagine si aprono in un pannello accanto a lei."""

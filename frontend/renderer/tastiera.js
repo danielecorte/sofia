@@ -2,6 +2,8 @@
 // non si potrebbero riempire. Compare da sola quando si tocca un campo e sparisce quando il campo perde il fuoco.
 //  - italiana: tenendo premuto a, e, i, o, u escono le accentate; ⇧ una volta = una maiuscola, due volte = blocco;
 //  - nei campi per indirizzi (type=url o con «http» nel suggerimento) c'è una riga con : / . - _ @;
+//  - nei campi per l'email c'è una riga con @ . - _ @gmail.com;
+//  - nelle pagine web del pannello la mette main.js (addPageKeyboard);
 //  - 📱 (solo dove serve, cioè nelle impostazioni): il campo si scrive dal telefono, inquadrando un codice QR.
 // Uso: Tastiera.init({ phone: { start(campo) -> Promise<{url, qr}>, stop() } }); poi Tastiera.phoneValue(testo)
 // quando il testo arriva dal telefono e Tastiera.phoneClosed() quando la sessione finisce.
@@ -21,6 +23,7 @@
     ['$', '£', '^', '=', '{', '}', '[', ']', '<', '>'],
     ['sym2', '\\', '¿', '¡', '«', '»', '…', '·', '¬', 'back'],
   ];
+  const MAIL_ROW = ['@', '.', '-', '_', '@gmail.com', '.com', '.it'];
   const URL_ROW = ['http://', 'https://', ':', '/', '.', '-', '_', '@', '.local'];
   const ACCENTS = {
     a: ['à', 'á', 'â', 'ä'], e: ['è', 'é', 'ê', 'ë', '€'], i: ['ì', 'í', 'î', 'ï'], o: ['ò', 'ó', 'ô', 'ö'],
@@ -43,6 +46,8 @@
   // email e number non hanno il cursore (setRangeText): lì si scrive sempre in fondo.
   const noCaret = (el) => el.type === 'number' || el.type === 'email';
   const isUrl = (el) => el.type === 'url' || /https?:|\.local|\/\//.test(el.placeholder || '') || /url|indirizzo/i.test(el.id);
+
+  const isMail = (el) => el.type === 'email' || el.inputMode === 'email' || /email|username/i.test(el.autocomplete || '');
 
   function fieldLabel(el) {
     const own = el.getAttribute('aria-label') || el.labels?.[0]?.textContent || '';
@@ -101,10 +106,10 @@
 
   function render() {
     box.textContent = '';
-    if (field && isUrl(field)) {
+    if (field && (isMail(field) || isUrl(field))) {
       const row = document.createElement('div');
       row.className = 'tk-row tk-url';
-      for (const t of URL_ROW) row.append(key(t, 'tk-small'));
+      for (const t of isMail(field) ? MAIL_ROW : URL_ROW) row.append(key(t, 'tk-small'));
       box.append(row);
     }
     const rows = layer === 'letters' ? LETTERS : layer === 'symbols' ? SYMBOLS : SYMBOLS2;
@@ -218,7 +223,7 @@
     field = el;
     layer = el.type === 'number' || el.type === 'tel' ? 'symbols' : 'letters';
     // Inizia con la maiuscola solo nei campi per nomi e frasi.
-    shift = !el.value && el.type === 'text' && !isUrl(el) && el.autocapitalize !== 'none' && el.spellcheck !== false ? 1 : 0;
+    shift = !el.value && el.type === 'text' && !isUrl(el) && !isMail(el) && el.autocapitalize !== 'none' && el.spellcheck !== false ? 1 : 0;
     render();
     box.classList.add('open');
     document.body.classList.add('tastiera-aperta');
@@ -297,6 +302,8 @@
     document.addEventListener('pointerdown', (e) => { if (popup && !popup.contains(e.target)) closePopup(); }, true);
     document.addEventListener('pointerdown', (e) => { if (popup?.contains(e.target)) onDown(e); }, false);
     document.addEventListener('focusin', (e) => { if (editable(e.target)) show(e.target); });
+    // Riserva: il campo ha già il fuoco (messo dalla pagina prima che ci fosse la tastiera) e lo si tocca.
+    document.addEventListener('click', (e) => { if (editable(e.target) && field !== e.target && document.activeElement === e.target) show(e.target); });
     document.addEventListener('focusout', () => {
       // un attimo: il fuoco può passare a un altro campo
       setTimeout(() => { if (!editable(document.activeElement)) hide(); }, 0);

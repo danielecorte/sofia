@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
-<defs><symbol id="pino" viewBox="0 0 100 200" overflow="visible"><rect x="44" y="165" width="12" height="35" fill="#6b4a33"/><polygon points="50,0 82,62 18,62"/><polygon points="50,35 90,115 10,115"/><polygon points="50,80 100,172 0,172"/></symbol><linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9e2fb"/><stop offset=".7" stop-color="#e9f6ec"/><stop offset="1" stop-color="#fff3d6"/></linearGradient><radialGradient id="sole" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fffbe6"/><stop offset=".25" stop-color="#fff1b3" stop-opacity=".9"/><stop offset="1" stop-color="#fff1b3" stop-opacity="0"/></radialGradient><linearGradient id="prato" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9ccf7f"/><stop offset="1" stop-color="#5f9e55"/></linearGradient><linearGradient id="raggio" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><radialGradient id="vign" cx="50%" cy="45%" r="75%"><stop offset="60%" stop-color="#163a24" stop-opacity="0"/><stop offset="100%" stop-color="#163a24" stop-opacity="0.25"/></radialGradient></defs>
+<defs><symbol id="pino" viewBox="0 0 100 200" overflow="visible"><rect x="44" y="165" width="12" height="35" fill="#6b4a33"/><polygon points="50,0 82,62 18,62"/><polygon points="50,35 90,115 10,115"/><polygon points="50,80 100,172 0,172"/></symbol><linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9e2fb"/><stop offset=".7" stop-color="#e9f6ec"/><stop offset="1" stop-color="#fff3d6"/></linearGradient><linearGradient id="prato" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9ccf7f"/><stop offset="1" stop-color="#5f9e55"/></linearGradient><radialGradient id="vign" cx="50%" cy="45%" r="75%"><stop offset="60%" stop-color="#163a24" stop-opacity="0"/><stop offset="100%" stop-color="#163a24" stop-opacity="0.25"/></radialGradient></defs>
 <rect width="1920" height="1080" fill="url(#cielo)"/>
-<circle cx="1560" cy="170" r="260" fill="url(#sole)"/>
 <g fill="#fff" opacity=".85" transform="translate(380,170) scale(1.3)"><ellipse cx="0" cy="0" rx="70" ry="26"/><ellipse cx="40" cy="-16" rx="46" ry="30"/><ellipse cx="-38" cy="-8" rx="38" ry="22"/></g>
 <g fill="#fff" opacity=".85" transform="translate(900,110) scale(0.9)"><ellipse cx="0" cy="0" rx="70" ry="26"/><ellipse cx="40" cy="-16" rx="46" ry="30"/><ellipse cx="-38" cy="-8" rx="38" ry="22"/></g>
 <g fill="#fff" opacity=".85" transform="translate(1250,230) scale(1.1)"><ellipse cx="0" cy="0" rx="70" ry="26"/><ellipse cx="40" cy="-16" rx="46" ry="30"/><ellipse cx="-38" cy="-8" rx="38" ry="22"/></g>
@@ -96,11 +95,6 @@
 <use href="#pino" x="1643" y="555" width="132" height="263" fill="#4f8e66" opacity="1.0"/>
 <use href="#pino" x="1765" y="606" width="110" height="221" fill="#4f8e66" opacity="1.0"/>
 <use href="#pino" x="1848" y="576" width="122" height="244" fill="#4f8e66" opacity="1.0"/>
-<polygon points="1450,0 1510,0 930,1080 750,1080" fill="url(#raggio)" opacity=".35"/>
-<polygon points="1490,0 1550,0 1030,1080 850,1080" fill="url(#raggio)" opacity=".35"/>
-<polygon points="1530,0 1590,0 1130,1080 950,1080" fill="url(#raggio)" opacity=".35"/>
-<polygon points="1570,0 1630,0 1230,1080 1050,1080" fill="url(#raggio)" opacity=".35"/>
-<polygon points="1610,0 1670,0 1330,1080 1150,1080" fill="url(#raggio)" opacity=".35"/>
 <path d="M0,1080 L0,860 Q80,860 160,858 T320,855 Q400,855 480,850 T640,845 Q720,845 800,844 T960,844 Q1040,844 1120,846 T1280,847 Q1360,847 1440,860 T1600,873 Q1680,873 1760,860 T1920,848 L1920,1080 Z" fill="url(#prato)"/>
 <path d="M612,1026 q-4,-18 -10,-26 M612,1026 q2,-20 8,-28" stroke="#4e8c47" stroke-width="3" fill="none"/>
 <path d="M37,997 q-4,-18 -10,-26 M37,997 q2,-20 8,-28" stroke="#4e8c47" stroke-width="3" fill="none"/>

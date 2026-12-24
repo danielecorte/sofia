@@ -187,6 +187,16 @@ class Player:
             title = ""
         return {"type": "now_playing", "playing": bool(self.playing), "title": str(title), "query": self.query}
 
+    def karaoke(self, fresh: bool = False) -> dict | None:
+        """Per il karaoke: canzone, artista (dal titolo del video), durata e punto in cui è (secondi)."""
+        title = str(self.now().get("title") or "")
+        if not title:
+            return None
+        from .karaoke import split_title
+        song, artist = split_title(title)
+        return {"song": song, "artist": artist, "playing": self.playing,
+                "seconds": float(self._get("duration") or 0), "position": float(self._get("time-pos") or 0)}
+
     def _notify(self, force: bool = False):
         msg = self.now()
         if force or msg != self._last:

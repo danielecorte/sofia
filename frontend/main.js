@@ -234,6 +234,25 @@ function pageSession() {
   return ses;
 }
 
+// Tastiera a schermo anche nelle pagine web (es. l'accesso a Spotify): lì quella di sofIA non arriva. Gira in un mondo
+// JavaScript isolato: la pagina non vede il suo codice, e quello che si scrive va solo nel campo della pagina.
+const PAGE_KEYBOARD_CSS = `
+  #tastiera, #tastiera *, .tk-popup, .tk-popup * { box-sizing: border-box; letter-spacing: normal; text-transform: none; }
+  #tastiera, .tk-popup { z-index: 2147483647 !important; }
+  #tastiera button, .tk-popup button { min-width: 0; margin: 0; box-shadow: none; }
+  body.tastiera-aperta { padding-bottom: var(--tastiera-h, 0px) !important; }`;
+async function addPageKeyboard(wc) {
+  if (!/^https?:/i.test(wc.getURL())) return;
+  const read = (f) => fs.promises.readFile(path.join(__dirname, 'renderer', f), 'utf8');
+  try {
+    const [code, css] = await Promise.all([read('tastiera.js'), read('tastiera.css')]);
+    await wc.insertCSS(css + PAGE_KEYBOARD_CSS);
+    await wc.executeJavaScriptInIsolatedWorld(1717, [{ code: `${code}\nwindow.Tastiera.init(); true;` }]);
+  } catch (e) {
+    if (!wc.isDestroyed()) console.error('[pagina] tastiera a schermo:', e.message);
+  }
+}
+
 function sendPageInfo() {
   if (!pageView || !win || win.isDestroyed()) return;
   const wc = pageView.webContents;
@@ -261,6 +280,7 @@ function openPage(url, rect, localDoc = false) {
       return { action: 'deny' };
     });
     for (const ev of ['page-title-updated', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, sendPageInfo);
+    wc.on('dom-ready', () => addPageKeyboard(wc));
     win.contentView.addChildView(pageView);
   }
   setPageBounds(rect);
@@ -396,17 +416,29 @@ const BACKGROUNDS = [
   ['mare', 'Mare'], ['circuito', 'Circuito elettronico'], ['tinta', 'Tinta unita'],
 ];
 
-// Spegne il servizio di root del chiosco (installa_chiosco.sh, sistema.py): basta un file vuoto in richieste/.
-// Si chiede da qui e non dal backend, così il pulsante va anche se il backend è bloccato.
+// Spegne e riavvia il servizio di root del chiosco (installa_chiosco.sh, sistema.py): basta un file vuoto in richieste/.
+// Si chiede da qui e non dal backend, così i pulsanti vanno anche se il backend è bloccato.
 const KIOSK_REQUESTS = '/var/lib/sofia-chiosco/richieste';
-function kioskPowerOff() {
+function kioskPower(what) { // 'spegni' o 'riavvia'
   try {
-    fs.writeFileSync(path.join(KIOSK_REQUESTS, 'spegni'), '');
-    console.log('[chiosco] spegnimento chiesto dal menu');
+    fs.writeFileSync(path.join(KIOSK_REQUESTS, what), '');
+    console.log(`[chiosco] «${what}» chiesto dal menu`);
   } catch (e) {
-    console.error('[chiosco] spegnimento non riuscito:', e.message);
+    console.error(`[chiosco] «${what}» non riuscito:`, e.message);
   }
 }
+
+// Aggiornamento di sofIA in corso (lo scrive installa_chiosco.sh --aggiorna). Lo legge la grafica e non il backend,
+// che durante l'installazione viene sostituito. Uno stato vecchio (spento a metà) non conta.
+ipcMain.handle('sofia-update', () => {
+  if (!KIOSK) return null;
+  try {
+    const s = JSON.parse(fs.readFileSync('/var/lib/sofia-chiosco/sofia.json', 'utf8'));
+    return Date.now() / 1000 - s.aggiornato < 180 ? s : null;
+  } catch {
+    return null;
+  }
+});
 
 function kioskMenuTemplate() {
   return [
@@ -450,14 +482,14 @@ function kioskMenuTemplate() {
         version: app.getVersion(), author: AUTHOR, releases: RELEASES_PAGE, license: licenseText(),
       }),
     },
-    // Il sottomenu fa da conferma: un tocco per sbaglio non spegne.
-    ...(fs.existsSync(KIOSK_REQUESTS) ? [{
-      label: '⏻ Spegni',
+    // Il sottomenu fa da conferma: un tocco per sbaglio non spegne né riavvia.
+    ...(fs.existsSync(KIOSK_REQUESTS) ? [['⟳ Riavvia', 'riavvia'], ['⏻ Spegni', 'spegni']] : []).map(([label, what]) => ({
+      label,
       submenu: [
-        { label: 'Sì, spegni', click: kioskPowerOff },
+        { label: `Sì, ${what}`, click: () => kioskPower(what) },
         { label: 'Annulla', click: () => {} },
       ],
-    }] : []),
+    })),
   ];
 }
 

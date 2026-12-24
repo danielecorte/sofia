@@ -12,7 +12,7 @@ import uuid
 from typing import Callable
 
 
-from .audio import NO_AUDIO_MESSAGE, TOO_LOUD_MESSAGE, Microphone, UtteranceRecorder
+from .audio import NO_AUDIO_MESSAGE, TOO_LOUD_MESSAGE, Microphone, UtteranceRecorder, lower_mic
 from .llm import create_brain
 from . import sistema
 from .mood import Mood
@@ -54,7 +54,15 @@ def _split_clauses(text: str, min_len: int = 15, max_len: int = 50) -> list[str]
     return pieces
 
 
+# Ogni tanto al modello sfugge un pezzo tecnico («<reasoning_effort>5</…>»): non va detto né mostrato.
+_NS = r"(?:antml:)?reasoning_?effort"
+LEAK_RE = re.compile(
+    rf"<{_NS}>[^<]{{0,20}}</{_NS}>|</?(?:antml:|{_NS})[^<>]*>|"
+    rf"(?:</?)?{_NS}\b[\s=:>]*[\"']?(?:\d+|(?:low|medium|high|max)\b)?[\"']?>?|\bantml:\w+", re.IGNORECASE)
+
+
 def _clean_for_speech(text: str) -> str:
+    text = LEAK_RE.sub(" ", text)
     text = TAG_RE.sub("", text)
     text = re.sub(r"[*_#`>|]", "", text)
     text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.MULTILINE)
@@ -239,6 +247,9 @@ class Assistant:
         self.toolbox = ToolBox(cfg, announce=lambda text: self.inbox.put({"type": "announce", "text": text}))
         self.toolbox.render_pdf = self.render_pdf
         self.toolbox.ui = self.send  # pannelli del chiosco e brano in corso
+        if self.toolbox.karaoke:  # il voto a fine canzone, e quando non ascoltare chi canta
+            self.toolbox.karaoke.say = self.announcements.append
+            self.toolbox.karaoke.idle = lambda: self.state == "idle"
         if self.family:  # chi parla: per usare il suo account (Spotify)
             self.toolbox.who = self.family.person_name
         if self.family:
@@ -313,6 +324,8 @@ class Assistant:
                 # Tasti del brano in corso (chiosco). mpv risponde subito, ma lo stop aspetta che il processo esca.
                 action = str(msg.get("action", ""))
                 threading.Thread(target=self.toolbox.player.control, args=(action,), daemon=True).start()
+            elif kind == "karaoke" and self.toolbox.karaoke:  # il microfono nella barra del brano
+                threading.Thread(target=self.toolbox.karaoke.toggle, daemon=True).start()
             elif kind == "pdf_result":
                 self.pdf_results[msg.get("id")] = msg
 
@@ -502,6 +515,8 @@ class Assistant:
             self.converse(text, audio)
             if self.stop_requested.is_set() or follow_up <= 0 or not self.mic.enabled:
                 break
+            if self.toolbox.karaoke and self.toolbox.karaoke.on:
+                break  # chi canta non le sta rispondendo: per parlarle serve di nuovo «sofia»
             text, audio = self.listen(follow_up)
         self.set_state("idle")
 
@@ -691,21 +706,38 @@ class Assistant:
         silent = self.mic.silent_for() > 8
         if silent and not self._mic_warned:
             print("[audio] il microfono non manda audio da 8 secondi")
-            self.send({"type": "error", "message": NO_AUDIO_MESSAGE})
+            self.send({"type": "error", "message": NO_AUDIO_MESSAGE, "sticky": True})  # resta finché non torna
         elif not silent and self._mic_warned:
             print("[audio] il microfono funziona di nuovo")
+            self.send({"type": "error_clear"})
         self._mic_warned = silent
-        # Saturazione: più del 2% dei campioni al massimo in 5 secondi. Avvisa al massimo ogni 10 minuti.
-        if self.mic.enabled and self.mic.clip_ratio > 0.02 and time.monotonic() - self._loud_warned > 600:
+        # Saturazione: più del 2% dei campioni al massimo in 5 secondi.
+        if self.mic.clip_window == self._clip_seen:
+            return
+        self._clip_seen = self.mic.clip_window
+        if not self.mic.enabled or self.mic.clip_ratio <= 0.02:
+            return
+        now = time.monotonic()
+        if sistema.available():
+            # Chiosco: niente mixer da toccare, lo abbassa da sola. Solo se ricapita entro un minuto: un colpo
+            # isolato (una porta, un applauso) non conta.
+            again, self._loud_at = now - self._loud_at < 60, now
+            if again:
+                self._loud_at = -1e9
+                level = lower_mic()
+                print(f"[audio] microfono saturo ({self.mic.clip_ratio:.0%}): "
+                      + (f"abbassato al {level}%" if level else "non lo abbasso oltre"))
+        elif now - self._loud_warned > 600:  # sul PC avvisa, al massimo ogni 10 minuti
             print(f"[audio] microfono saturo: {self.mic.clip_ratio:.0%} dei campioni al massimo")
             self.send({"type": "error", "message": TOO_LOUD_MESSAGE})
-            self._loud_warned = time.monotonic()
+            self._loud_warned = now
 
     def run(self):
         self.mic.start()
         self.send({"type": "loading", "progress": 1, "text": ""})
         self._mic_warned = False
-        self._loud_warned = -1e9
+        self._loud_warned = self._loud_at = -1e9
+        self._clip_seen = 0
         self.set_state("idle")
         while True:
             try:

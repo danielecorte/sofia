@@ -2,7 +2,8 @@
 // il backend manda lo stato con {type: 'sistema', stato, pacchetti, progresso, pacchetto, riavvio}.
 //  - in alto al centro, un'etichetta: «12 aggiornamenti» (un tocco: «Installo?» Sì/No), «Riavvio necessario»;
 //  - mentre installa i pacchetti (non mentre scarica): tema Matrix, pioggia di caratteri verdi dietro di lei, lei
-//    tutta verde e l'avanzamento in basso.
+//    tutta verde e l'avanzamento in basso;
+//  - quando si aggiorna sofIA stessa: una barra in alto (initSofiaUpdate).
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -147,4 +148,46 @@ export function initSystemUpdates({ send }) {
     pill.classList.toggle('cliccabile', !!action);
     pill.classList.toggle('hidden', !text || installing);
   };
+}
+
+// Aggiornamento di sofIA: scarico (fino al 70% della barra), installazione, riavvio; ripartita, dice la versione nuova.
+export function initSofiaUpdate() {
+  const box = el('div', 'hidden');
+  box.id = 'agg-sofia';
+  const text = el('div', 'as-testo');
+  const bar = el('div', 'as-barra');
+  const fill = el('div', 'as-pieno');
+  bar.append(fill);
+  box.append(text, bar);
+  document.body.append(box);
+
+  let endSeen = 0;    // l'ultimo «fatto» o «errore» mostrato: resta qualche secondo e non torna
+  let endUntil = 0;
+  async function check() {
+    const s = await window.sofia.sofiaUpdate().catch(() => null);
+    const p = Math.max(0, Math.min(100, Number(s?.progresso) || 0));
+    const v = s?.versione ? ` ${s.versione}` : '';
+    let label = '';
+    let total = 0;
+    if (s?.stato === 'scarico') [label, total] = [`Scarico sofIA${v}`, p * 0.7];
+    else if (s?.stato === 'installo') [label, total] = [`Installo sofIA${v}`, 70 + p * 0.28];
+    else if (s?.stato === 'riavvio') [label, total] = ['Mi riavvio: torno subito', 100];
+    else if (s?.stato === 'fatto' || s?.stato === 'errore') {
+      if (s.aggiornato !== endSeen) {
+        endSeen = s.aggiornato;
+        endUntil = Date.now() + 15000;
+      }
+      if (Date.now() < endUntil) {
+        label = s.stato === 'fatto' ? `sofIA aggiornata${v && ` alla${v}`} ✓` : 'Aggiornamento non riuscito: riproverò';
+      }
+    }
+    const busy = ['scarico', 'installo'].includes(s?.stato);
+    text.textContent = busy ? `${label}  ·  ${Math.round(total)}%` : label;
+    fill.style.width = `${total}%`;
+    bar.classList.toggle('hidden', !total);
+    box.classList.toggle('hidden', !label);
+    document.body.classList.toggle('sofia-si-aggiorna', !!label);
+  }
+  check();
+  setInterval(check, 1500);
 }

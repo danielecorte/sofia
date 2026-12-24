@@ -307,7 +307,7 @@ reboot
 
 Il chiosco è un'**edizione a parte**: il pacchetto `sofia-chiosco`, con le sue release (tag `chiosco-v…`),
 separate da quelle per il PC (`v…`). Parte sempre a tutto schermo e non si aggiorna da sola. Lo script
-installa cage (mostra un'unica app, senza desktop), l'audio, mpv, yt-dlp, deno, spotifyd e l'ultima sofIA
+installa cage (mostra un'unica app, senza desktop), l'audio, mpv, yt-dlp, deno, Spotify Soloist e l'ultima sofIA
 chiosco. Poi crea l'utente `sofia` con accesso automatico e impedisce la sospensione. Attiva anche la
 **cancellazione dell'eco** di PipeWire: dal microfono si toglie quello che esce dalle casse (musica e voce di
 sofIA), così lei sente il suo nome anche con la musica alta. Basta un microfono USB da conferenza
@@ -319,10 +319,15 @@ Nel chiosco sofIA non apre browser né altre app:
   Si chiude con la × o toccando lei. «Mostrami la casa» apre la dashboard di Home Assistant
   (oppure la pagina in `kiosk.dashboard`);
 - la **musica** suona dal chiosco, con una barra in basso (titolo, di chi è l'account, pausa, avanti,
-  stop). Per Spotify sofIA avvia un spotifyd per ogni account collegato, «sofIA (Anna)»: un dispositivo
-  Spotify è collegato a un solo account alla volta. Dopo «collega il mio Spotify», ognuno sceglie una volta il
+  stop). Per Spotify sofIA avvia uno Spotify Soloist (il riproduttore ufficiale) per ogni account collegato, «sofIA (Anna)»: un dispositivo
+  Spotify è collegato a un solo account alla volta. Ognuno crea la sua chiave su
+  <https://developer.spotify.com/dashboard/soloist> e la salva sul mini PC con `sofia-soloist-chiave NOME`. Dopo «collega il mio Spotify», ognuno sceglie una volta il
   suo dal telefono (Spotify → icona dei dispositivi → sofIA (Anna)). Da lì in poi si può anche far partire la
   musica dal telefono, e sofIA la comanda lo stesso.
+- **Karaoke**: «facciamo il karaoke», o il microfono nella barra del brano. Il testo scorre a tempo e sofIA canta in
+  playback e balla. A chi canta dà un voto scherzoso, confrontando le note della voce con quelle della musica: l'audio si
+  analizza sul mini PC e non si salva. I testi arrivano da [LRCLIB](https://lrclib.net), a cui si mandano solo titolo,
+  artista e durata del brano.
 
 Per provarlo dai sorgenti: `./avvia.sh --kiosk`. Il registro del chiosco è in `~/.cache/sofia-chiosco.log`
 dell'utente `sofia`. Per riavviarla (da root): `systemctl restart getty@tty1`; per aggiornare subito: `sofia-chiosco-aggiorna --aggiorna`.

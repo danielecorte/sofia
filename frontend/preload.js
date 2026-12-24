@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('sofia', {
   docShow: (file, rect) => ipcRenderer.send('doc-show', file, rect),
   kioskPrefs: () => ipcRenderer.invoke('kiosk-prefs'),
   onKioskPrefs: (cb) => ipcRenderer.on('kiosk-prefs', (_e, p) => cb(p)),
+  sofiaUpdate: () => ipcRenderer.invoke('sofia-update'),
   onKioskAbout: (cb) => ipcRenderer.on('kiosk-about', (_e, info) => cb(info)),
   focusInput: () => ipcRenderer.send('focus-input'),
   onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),

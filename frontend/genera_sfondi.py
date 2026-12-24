@@ -25,6 +25,11 @@ def vignette(id_: str, color: str = "#000", opacity: float = 0.18) -> tuple[str,
     return d, f'<rect width="{W}" height="{H}" fill="url(#{id_})"/>'
 
 
+def strato(nome: str, body: list, defs: list) -> None:
+    """Un pezzo dello sfondo a parte, trasparente dove c'è il cielo: il sole (style.css, sole.js) passa dietro."""
+    (OUT / f"{nome}.svg").write_text(svg("\n".join(body), "".join(defs)), encoding="utf-8")
+
+
 PINE = ('<symbol id="pino" viewBox="0 0 100 200" overflow="visible">'
         '<rect x="44" y="165" width="12" height="35" fill="#6b4a33"/>'
         '<polygon points="50,0 82,62 18,62"/><polygon points="50,35 90,115 10,115"/>'
@@ -70,6 +75,8 @@ def stanza():
         '<stop offset="1" stop-color="#fbeedb"/></linearGradient>',
         '<radialGradient id="luce-lampada" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffe7a8" '
         'stop-opacity=".75"/><stop offset="1" stop-color="#ffe7a8" stop-opacity="0"/></radialGradient>',
+        '<clipPath id="vetro"><rect x="165" y="175" width="390" height="420"/></clipPath>',
+        f'<clipPath id="buco"><path clip-rule="evenodd" d="M0,0 H{W} V{H} H0 Z M165,175 V595 H555 V175 Z"/></clipPath>',
         '<radialGradient id="tappeto" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#d98fa8"/>'
         '<stop offset=".7" stop-color="#c77b96"/><stop offset="1" stop-color="#b56a86"/></radialGradient>',
     ]
@@ -96,9 +103,9 @@ def stanza():
     # finestra a sinistra
     b.append('<rect x="140" y="150" width="440" height="470" rx="10" fill="#fdf8f2"/>')
     b.append('<rect x="165" y="175" width="390" height="420" fill="url(#cielo-finestra)"/>')
-    b.append('<circle cx="470" cy="300" r="46" fill="#fff6c8" opacity=".9"/>')
-    b.append(hills(500, 30, "#a9d3a1", 3, 4).replace(f'M0,{H}', 'M165,595').replace(f'L{W},{H}', 'L555,595')
-             .replace('L0,', 'L165,'))
+    muro = b[:-1]   # tutto quello che sta intorno al vetro
+    cielo = len(b)
+    b.append(f'<g clip-path="url(#vetro)">{hills(500, 30, "#a9d3a1", 3, 4)}</g>')
     b.append('<rect x="165" y="500" width="390" height="95" fill="#9fcf98"/>')
     for (cx, cy, s) in ((260, 250, 1), (400, 215, .8)):
         b.append(f'<g fill="#fff" opacity=".9" transform="translate({cx},{cy}) scale({s})">'
@@ -166,6 +173,7 @@ def stanza():
     vd, vb = vignette("vign", "#5a3a2a", .22)
     defs.append(vd)
     b.append(vb)
+    strato("stanza-davanti", ['<g clip-path="url(#buco)">', *muro, '</g>', *b[cielo:]], defs)
     return svg("\n".join(b), "".join(defs))
 
 
@@ -176,16 +184,11 @@ def bosco():
         PINE,
         '<linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9e2fb"/>'
         '<stop offset=".7" stop-color="#e9f6ec"/><stop offset="1" stop-color="#fff3d6"/></linearGradient>',
-        '<radialGradient id="sole" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fffbe6"/>'
-        '<stop offset=".25" stop-color="#fff1b3" stop-opacity=".9"/><stop offset="1" stop-color="#fff1b3" '
-        'stop-opacity="0"/></radialGradient>',
         '<linearGradient id="prato" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9ccf7f"/>'
         '<stop offset="1" stop-color="#5f9e55"/></linearGradient>',
-        '<linearGradient id="raggio" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" '
-        'stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>',
     ]
-    b = ['<rect width="1920" height="1080" fill="url(#cielo)"/>',
-         '<circle cx="1560" cy="170" r="260" fill="url(#sole)"/>']
+    b = ['<rect width="1920" height="1080" fill="url(#cielo)"/>']
+    cielo = len(b)
     for (cx, cy, s) in ((380, 170, 1.3), (900, 110, .9), (1250, 230, 1.1)):
         b.append(f'<g fill="#fff" opacity=".85" transform="translate({cx},{cy}) scale({s})">'
                  '<ellipse cx="0" cy="0" rx="70" ry="26"/><ellipse cx="40" cy="-16" rx="46" ry="30"/>'
@@ -202,11 +205,6 @@ def bosco():
             if not (center and r.random() < .75):
                 b.append(pine(x, base + 40 + r.uniform(-10, 10), r.uniform(hmin, hmax), color))
             x += step + r.uniform(0, step * .6)
-    # raggi di sole
-    for k in range(5):
-        x0 = 1450 + k * 40
-        b.append(f'<polygon points="{x0},0 {x0 + 60},0 {x0 - 520 + k * 60},1080 {x0 - 700 + k * 60},1080" '
-                 f'fill="url(#raggio)" opacity=".35"/>')
     # prato
     b.append(hills(860, 25, "url(#prato)", 99, 6))
     for _ in range(140):
@@ -232,6 +230,7 @@ def bosco():
     vd, vb = vignette("vign", "#163a24", .25)
     defs.append(vd)
     b.append(vb)
+    strato("bosco-davanti", b[cielo:], defs)
     return svg("\n".join(b), "".join(defs))
 
 
@@ -348,12 +347,9 @@ def mare():
         '<stop offset="1" stop-color="#2a86b5"/></linearGradient>',
         '<linearGradient id="sabbia" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7e2b5"/>'
         '<stop offset="1" stop-color="#e9c98e"/></linearGradient>',
-        '<radialGradient id="sole" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fffbe6"/>'
-        '<stop offset=".3" stop-color="#fff0b0" stop-opacity=".8"/><stop offset="1" stop-color="#fff0b0" '
-        'stop-opacity="0"/></radialGradient>',
     ]
-    b = ['<rect width="1920" height="1080" fill="url(#cielo)"/>',
-         '<circle cx="1420" cy="260" r="240" fill="url(#sole)"/><circle cx="1420" cy="260" r="70" fill="#fff6cf"/>']
+    b = ['<rect width="1920" height="1080" fill="url(#cielo)"/>']
+    cielo = len(b)
     for (cx, cy, s) in ((300, 180, 1.2), (760, 120, .8), (1720, 140, 1)):
         b.append(f'<g fill="#fff" opacity=".9" transform="translate({cx},{cy}) scale({s})">'
                  '<ellipse cx="0" cy="0" rx="80" ry="26"/><ellipse cx="44" cy="-18" rx="50" ry="32"/>'
@@ -365,11 +361,13 @@ def mare():
         w = r.uniform(20, 90) * (y - 540) / 300
         b.append(f'<line x1="{x:.0f}" y1="{y:.0f}" x2="{x + w:.0f}" y2="{y:.0f}" stroke="#e6f7ff" '
                  f'stroke-width="3" stroke-linecap="round" opacity="{r.uniform(.3, .8):.2f}"/>')
-    for k in range(12):  # riflesso del sole
-        y = 580 + k * 20
-        w = 120 - k * 6
-        b.append(f'<line x1="{1420 - w / 2}" y1="{y}" x2="{1420 + w / 2}" y2="{y}" stroke="#fff8d6" '
-                 f'stroke-width="5" stroke-linecap="round" opacity=".7"/>')
+    riva = len(b)
+    # il riflesso segue il sole (style.css): sta sopra l'acqua e sotto barca, palma e spiaggia
+    linee = "".join(f'<line x1="{65 - w / 2}" y1="{y}" x2="{65 + w / 2}" y2="{y}"/>'
+                    for y, w in ((5 + k * 20, 120 - k * 6) for k in range(12)))
+    (OUT / "riflesso.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 230"><g stroke="#fff8d6" stroke-width="5" '
+        f'stroke-linecap="round" opacity=".7">{linee}</g></svg>\n', encoding="utf-8")
     # barca a vela lontana
     b.append('<path d="M500,600 L560,600 L548,612 L512,612 Z" fill="#fff"/><path d="M530,598 L530,540 L560,596 Z" '
              'fill="#fff"/><path d="M528,598 L528,552 L505,596 Z" fill="#ffe0e8"/>')
@@ -403,6 +401,8 @@ def mare():
     vd, vb = vignette("vign", "#0a3550", .2)
     defs.append(vd)
     b.append(vb)
+    strato("mare-acqua", b[cielo:riva], defs)
+    strato("mare-davanti", b[riva:], defs)
     return svg("\n".join(b), "".join(defs))
 
 

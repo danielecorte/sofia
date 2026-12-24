@@ -2,7 +2,7 @@
 
 sofIA non suona Spotify da sola: comanda un dispositivo Spotify Connect con le Web API.
   - sul PC: l'app di Spotify (aperta) o il dispositivo già attivo di quell'account;
-  - sul chiosco: un spotifyd per account, avviato da sofIA, che compare su Spotify come «sofIA (Anna)».
+  - sul chiosco: uno Spotify Soloist per account, avviato da sofIA, che compare su Spotify come «sofIA (Anna)».
     Un dispositivo è collegato a un solo account alla volta, e le API mostrano a ognuno solo i suoi: per questo
     uno a testa. La prima volta ognuno sceglie il suo dal telefono (Spotify → dispositivi), poi resta collegato.
 
@@ -47,7 +47,7 @@ ACCOUNTS_URL = "https://accounts.spotify.com"
 SCOPES = ("user-read-playback-state user-modify-playback-state user-read-currently-playing "
           "playlist-read-private playlist-read-collaborative user-library-read")
 ACCOUNTS_DIR = DATA_DIR / "spotify"           # un file per account: {"name": "Anna", "token": {...}}
-DEVICES_DIR = DATA_DIR / "spotifyd"           # chiosco: cache (credenziali) di ogni spotifyd
+DEVICES_DIR = DATA_DIR / "soloist"            # chiosco: chiave e collegamento di ogni Spotify Soloist
 OLD_TOKEN_FILE = DATA_DIR / "spotify_token.json"  # prima versione, con un solo account
 DUCK_VOLUME = 25  # % mentre sofIA ascolta o parla (al massimo: se era già più bassa resta così)
 KINDS = ("brano", "artista", "album", "playlist", "preferiti")
@@ -66,6 +66,13 @@ def _key(name: str) -> str:
     return _norm(name).replace(" ", "-") or "principale"
 
 
+def _sound(name: str) -> str:
+    """Il nome come si pronuncia: Erika ed Erica, Sara e Sarah sono la stessa persona (la voce viene trascritta)."""
+    k = _key(name).replace("ph", "f").replace("ch", "k").replace("ck", "k").replace("h", "")
+    k = k.translate(str.maketrans("cyjw", "kiiv"))
+    return "".join(c for i, c in enumerate(k) if i == 0 or c != k[i - 1])
+
+
 # ------------------------------------------------------------------ un account
 
 class Account:
@@ -75,6 +82,8 @@ class Account:
         self.key = _key(name)
         self.token: dict[str, Any] = token or {}
         self.state: dict | None = None   # ultimo /me/player
+        self.state_at = 0.0              # quando (time.monotonic)
+        self.volume: int | None = None   # volume da rimettere quando lei smette di parlare, se è stato abbassato
         self._lock = threading.Lock()
 
     @property
@@ -140,7 +149,12 @@ class Account:
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 raw = r.read()
+            try:
                 return json.loads(raw) if raw.strip() else None
+            except ValueError:
+                if method == "GET":
+                    raise
+                return None  # ai comandi (pausa…) a volte risponde 200 con un testo che non è JSON: è andata bene
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")
             if e.code == 401 and retry:
@@ -166,17 +180,22 @@ class Account:
             raise SpotifyError(f"Spotify non risponde: {e}") from e
 
 
-# ------------------------------------------------------------------ chiosco: un spotifyd per account
+# ------------------------------------------------------------------ chiosco: uno Spotify Soloist per account
 
 class Devices:
-    """Sul chiosco: un spotifyd per account, «sofIA (Anna)», con le sue credenziali nella sua cartella."""
+    """Sul chiosco: un Spotify Soloist (il riproduttore ufficiale) per account, «sofIA (Anna)».
+
+    Ognuno ha la sua cartella soloist/<nome>, con la sua chiave (developer.spotify.com/dashboard/soloist, la salva
+    il comando sofia-soloist-chiave) e il collegamento fatto dal telefono. Prima c'era spotifyd: dal 2026 Spotify non
+    dà più le chiavi dei brani ai programmi non ufficiali."""
 
     def __init__(self, prefix: str):
         self.prefix = prefix
-        self.exe = shutil.which("spotifyd")
+        self.exe = shutil.which("soloist")
         self.procs: dict[str, subprocess.Popen] = {}
         self.names: dict[str, str] = {}
         self._failures: dict[str, float] = {}
+        self._no_key: set[str] = set()
         atexit.register(self.stop_all)
 
     @property
@@ -186,39 +205,66 @@ class Devices:
     def name_for(self, person: str) -> str:
         return f"{self.prefix} ({person})"
 
+    @staticmethod
+    def folder(person: str) -> Path:
+        """La cartella della persona, anche se la chiave è stata salvata col nome scritto diverso (Erika/Erica)."""
+        exact = DEVICES_DIR / _key(person)
+        if exact.is_dir() or not DEVICES_DIR.is_dir():
+            return exact
+        return next((d for d in sorted(DEVICES_DIR.iterdir()) if d.is_dir() and _sound(d.name) == _sound(person)), exact)
+
+    def has_key(self, person: str) -> bool:
+        try:
+            return any((self.folder(person) / "credentials").iterdir())
+        except OSError:
+            return False
+
     def ensure(self, key: str, person: str):
         if not self.exe:
             return
+        self.names[key] = person
         proc = self.procs.get(key)
         if proc and proc.poll() is None:
             return
         if proc and time.time() - self._failures.get(key, 0) < 30:
             return  # appena uscito: riprova tra un po'
-        cache = DEVICES_DIR / key
-        cache.mkdir(parents=True, exist_ok=True)
-        self._kill_stale(cache)
-        cmd = [self.exe, "--no-daemon", "--device-name", self.name_for(person), "--device-type", "speaker",
-               "--backend", "pulseaudio", "--bitrate", "320", "--volume-normalisation", "--cache-path", str(cache)]
-        try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as e:
-            print(f"[spotify] non riesco ad avviare spotifyd: {e}")
+        if not self.has_key(person):
+            if key not in self._no_key:
+                print(f"[spotify] per {person} manca la chiave di Spotify Soloist (comando: sofia-soloist-chiave {key})")
+                self._no_key.add(key)
             return
-        (cache / "pid").write_text(str(proc.pid))
+        self._no_key.discard(key)
+        if proc:
+            print(f"[spotify] Soloist di {person} si era chiuso (codice {proc.returncode}"
+                  f"{': versione scaduta, va aggiornato' if proc.returncode == 10 else ''}): lo riavvio")
+        data = self.folder(person)
+        self._kill_stale(data)
+        cmd = [self.exe, "--device-name", self.name_for(person), "--integrator-name", "sofIA", "--data-dir", str(data),
+               "--cache-dir", str(Path.home() / ".cache" / f"soloist-{key}"), "--cache-size", "1000",
+               "--initial-volume", "80"]
+        # Solo le variabili che servono: tra quelle di sofIA ci sono le chiavi degli altri servizi.
+        env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "LANG", "USER", "XDG_RUNTIME_DIR",
+                                                             "DBUS_SESSION_BUS_ADDRESS")}
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, env=env)
+        except OSError as e:
+            print(f"[spotify] non riesco ad avviare Soloist: {e}")
+            return
+        (data / "pid").write_text(str(proc.pid))
         self.procs[key] = proc
-        self.names[key] = person
         self._failures[key] = time.time()
         print(f"[spotify] dispositivo «{self.name_for(person)}» avviato")
 
     @staticmethod
     def _kill_stale(cache: Path):
-        """Un spotifyd rimasto da un avvio precedente (sofIA chiusa di colpo) terrebbe occupato il nome."""
+        """Un Soloist rimasto da un avvio precedente (sofIA chiusa di colpo) terrebbe occupato il nome."""
         try:
             pid = int((cache / "pid").read_text())
             cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
         except (OSError, ValueError):
             return
-        if b"spotifyd" in cmdline and str(cache).encode() in cmdline:
+        if b"soloist" in cmdline and str(cache).encode() in cmdline:
             try:
                 os.kill(pid, signal.SIGTERM)
                 time.sleep(0.5)
@@ -226,22 +272,21 @@ class Devices:
                 pass
 
     def check(self):
-        """Riavvia quelli che si sono chiusi."""
-        for key, proc in list(self.procs.items()):
-            if proc.poll() is not None:
-                self.ensure(key, self.names[key])
+        """Riavvia quelli che si sono chiusi, e avvia quelli di cui è appena arrivata la chiave."""
+        for key, person in list(self.names.items()):
+            self.ensure(key, person)
 
     def stop(self, key: str, forget: bool = False):
         proc = self.procs.pop(key, None)
-        self.names.pop(key, None)
+        person = self.names.pop(key, None)
         if proc and proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 proc.kill()
-        if forget:  # scollegato: via anche le credenziali del dispositivo
-            shutil.rmtree(DEVICES_DIR / key, ignore_errors=True)
+        if forget and person:  # scollegato: via anche la chiave e il collegamento del dispositivo
+            shutil.rmtree(self.folder(person), ignore_errors=True)
 
     def stop_all(self):
         for key in list(self.procs):
@@ -257,15 +302,16 @@ class Spotify:
         self.client_id = str(sp.get("client_id") or "").strip()
         self.port = int(sp.get("redirect_port") or 8768)
         self.kiosk = bool((cfg.get("kiosk") or {}).get("enabled"))
-        # Sul chiosco: prefisso dei dispositivi di spotifyd. Sul PC: dispositivo preferito (vuoto: quello attivo).
+        # Sul chiosco: prefisso dei dispositivi di Soloist. Sul PC: dispositivo preferito (vuoto: quello attivo).
         self.device_pref = str(sp.get("device") or ("sofIA" if self.kiosk else "")).strip()
         self.owner = str((cfg.get("assistant") or {}).get("user_name") or "").strip()
+        self.default = str(sp.get("default_account") or "").strip()  # se non riconosce chi parla
         self.on_change = on_change
         self.who = who                       # nome di chi sta parlando ("" se non lo sa)
         self.accounts: dict[str, Account] = {}
         self.current: Account | None = None  # l'account della musica che sta suonando (o ha suonato per ultima)
         self.started = False
-        self.volume: int | None = None       # volume del dispositivo prima di abbassarlo
+        self._volume_lock = threading.Lock()  # abbassare e rialzare: uno alla volta
         self.ducked = False
         self._last: dict = {}
         self._login: dict | None = None
@@ -306,18 +352,27 @@ class Spotify:
     def names(self) -> list[str]:
         return [a.name for a in self.accounts.values()]
 
+    def _account_of(self, person: str) -> Account | None:
+        """L'account di una persona, anche se il nome è scritto in un altro modo (Erika/Erica)."""
+        if not person:
+            return None
+        return self.accounts.get(_key(person)) or next(
+            (a for a in self.accounts.values() if _sound(a.name) == _sound(person)), None)
+
     def account_for(self, person: str = "") -> Account:
-        """L'account da usare: quello chiesto, se no di chi parla, se no di chi l'ha installata, se no il primo."""
+        """L'account da usare: quello chiesto, se no di chi parla, se no il predefinito (spotify.default_account), se no
+        di chi l'ha installata, se no il primo."""
         if person:
-            acc = self.accounts.get(_key(person))
+            acc = self._account_of(person)
             if acc:
                 return acc
             known = ", ".join(self.names()) or "nessuno"
             raise SpotifyError(f"{person} non ha collegato Spotify (collegati: {known})")
         speaker = self.who()
-        for name in (speaker, self.owner):
-            if name and _key(name) in self.accounts:
-                return self.accounts[_key(name)]
+        for name in (speaker, self.default, self.owner):
+            acc = self._account_of(name)
+            if acc:
+                return acc
         if not self.accounts:
             raise SpotifyError("Spotify non è collegato: dimmi «collega il mio Spotify»")
         return next(iter(self.accounts.values()))
@@ -343,7 +398,8 @@ class Spotify:
         })
 
     def _linked(self, person: str, code: str, verifier: str) -> str:
-        acc = Account(self.client_id, person)
+        known = self._account_of(person)   # ricollegato con il nome scritto diverso: resta lo stesso account
+        acc = Account(self.client_id, known.name if known else person)
         acc.exchange(code, verifier, self.redirect_uri)
         old = self.accounts.get(acc.key)
         if old is self.current:
@@ -351,9 +407,11 @@ class Spotify:
         self.accounts[acc.key] = acc
         text = f"lo Spotify di {person} è collegato"
         if self.devices and self.devices.available:
-            self.devices.ensure(acc.key, person)
+            self.devices.ensure(acc.key, acc.name)
+            if not self.devices.has_key(acc.name):
+                return text + f". Per farlo suonare qui manca ancora la chiave di Spotify Soloist di {acc.name}"
             text += (f". Ora, dal telefono di {person}, nell'app di Spotify scegli una volta il dispositivo "
-                     f"«{self.devices.name_for(person)}»")
+                     f"«{self.devices.name_for(acc.name)}»")
         return text
 
     def _serve_callback(self, on_done: Callable[[str], None]):
@@ -419,9 +477,10 @@ class Spotify:
         threading.Thread(target=run, daemon=True, name="sofia-spotify-login").start()
 
     def unlink(self, person: str) -> str:
-        acc = self.accounts.pop(_key(person), None)
+        acc = self._account_of(person)
         if not acc:
             return f"{person} non aveva collegato Spotify."
+        self.accounts.pop(acc.key, None)
         if acc is self.current:
             self.stop(quiet=False)
             self.current = None
@@ -441,6 +500,8 @@ class Spotify:
             named = [d for d in devices if _norm(d.get("name", "")) == _norm(want)]
             if named:
                 return named[0]["id"]
+            if not self.devices.has_key(acc.name):
+                raise SpotifyError(f"per {acc.name} manca la chiave di Spotify Soloist, va inserita una volta")
             raise SpotifyError(f"non vedo «{want}» tra i dispositivi di {acc.name}. La prima volta va scelto dal "
                                f"telefono: Spotify → icona dei dispositivi → {want}")
         if self.device_pref:
@@ -476,10 +537,17 @@ class Spotify:
                 except SpotifyError:
                     pass
         except SpotifyError as e:
+            print(f"[spotify] non parte ({kind or 'ricerca'}): {e}")
             return f"Spotify: {e}."
-        self.current, self.started, self.volume = acc, True, None
-        time.sleep(1.5)
-        self._poll()
+        self.current, self.started = acc, True
+        for _ in range(3):  # accettato non vuol dire che suoni: si guarda
+            time.sleep(1.5)
+            self._poll()
+            if (acc.state or {}).get("is_playing"):
+                break
+        else:
+            print("[spotify] comando accettato, ma non risulta in riproduzione")
+            return "Spotify ha accettato la richiesta, ma la musica non risulta partita."
         title = self.now().get("title")
         whose = f" (account di {acc.name})" if len(self.accounts) > 1 else ""
         return f"Sto suonando su Spotify {what}{whose}" + (f": {title}." if title else ".")
@@ -500,8 +568,7 @@ class Spotify:
             if mine:
                 return f"la playlist «{mine['name']}»", {"context_uri": mine["uri"]}
         types = {"brano": "track", "artista": "artist", "album": "album", "playlist": "playlist"}
-        res = acc.api("GET", "/search", {"q": query, "type": types[kind] if kind else "track,artist", "limit": 5,
-                                         "market": "from_token"}) or {}
+        res = acc.api("GET", "/search", {"q": query, "type": types[kind] if kind else "track,artist", "limit": 5}) or {}
         first = lambda key: next((x for x in (res.get(key) or {}).get("items", []) if x), None)  # noqa: E731
         artist, track = first("artists"), first("tracks")
         album, playlist = first("albums"), first("playlists")
@@ -537,8 +604,8 @@ class Spotify:
 
     def current_volume(self) -> int | None:
         """Volume scelto per la musica (non quello abbassato mentre sofIA parla), None se non si sa."""
-        if self.volume is not None:
-            return self.volume
+        if self.current and self.current.volume is not None:
+            return self.current.volume
         acc = self.current
         current = ((getattr(acc, "state", None) or {}).get("device") or {}).get("volume_percent") if acc else None
         return int(current) if current is not None else None
@@ -578,10 +645,11 @@ class Spotify:
             return "Musica fermata."
         if action == "volume" and level is not None:
             level = max(0, min(100, int(level)))
-            if self.ducked:
-                self.volume = level  # si applica quando lei smette di parlare
-            else:
-                acc.api("PUT", "/me/player/volume", {"volume_percent": level})
+            with self._volume_lock:
+                if self.ducked:
+                    acc.volume = level  # si applica quando lei smette di parlare
+                else:
+                    self._set_volume(acc, level)
             return f"Musica al {level}%."
         return "Comando non valido."
 
@@ -601,33 +669,68 @@ class Spotify:
             return
         self.ducked = on
         acc = self.current
-        if not acc or not self.playing:
+        if on and (not acc or not self.playing):
+            return
+        if not on and not any(a.volume is not None for a in self.accounts.values()) and not self._volume_lock.locked():
             return
 
         def apply():
-            try:
+            with self._volume_lock:
+                if self.ducked != on:
+                    return  # nel frattempo ha cambiato stato: ci pensa l'altro giro
                 if on:
                     current = ((acc.state or {}).get("device") or {}).get("volume_percent")
-                    if current is None or current <= DUCK_VOLUME:
-                        return
-                    self.volume = current
-                    acc.api("PUT", "/me/player/volume", {"volume_percent": DUCK_VOLUME})
-                elif self.volume is not None:
-                    acc.api("PUT", "/me/player/volume", {"volume_percent": self.volume})
-                    self.volume = None
-            except SpotifyError as e:
-                print(f"[spotify] volume: {e}")
+                    if acc.volume is None and current is not None and current > DUCK_VOLUME:
+                        acc.volume = current
+                        self._set_volume(acc, DUCK_VOLUME)
+                    return
+                # Tutti quelli abbassati, anche se intanto la musica si è fermata o è passata a un altro account:
+                # se no quel dispositivo resterebbe basso per sempre.
+                for a in list(self.accounts.values()):
+                    if a.volume is not None and self._set_volume(a, a.volume):
+                        a.volume = None
 
         threading.Thread(target=apply, daemon=True).start()
+
+    @staticmethod
+    def _set_volume(acc: Account, level: int) -> bool:
+        params = {"volume_percent": level}
+        device = (acc.state or {}).get("device") or {}
+        if device.get("id"):
+            params["device_id"] = device["id"]
+        try:
+            acc.api("PUT", "/me/player/volume", params)
+        except SpotifyError as e:
+            print(f"[spotify] volume: {e}")
+            return False
+        device["volume_percent"] = level  # senza aspettare la prossima lettura
+        return True
 
     # -------------------------------------------------------------- stato
 
     def _poll_account(self, acc: Account) -> dict | None:
+        asked = time.monotonic()
         try:
             acc.state = acc.api("GET", "/me/player")
         except SpotifyError:
             return None
+        acc.state_at = (asked + time.monotonic()) / 2  # a quando si riferisce progress_ms
         return acc.state
+
+    def karaoke(self, fresh: bool = False) -> dict | None:
+        """Per il karaoke: canzone, artista, durata e punto in cui è (secondi)."""
+        if fresh and self.current:
+            self._poll_account(self.current)
+        state = self.current.state if self.active else None
+        item = (state or {}).get("item")
+        if not item:
+            return None
+        playing = bool(state.get("is_playing"))
+        elapsed = time.monotonic() - self.current.state_at if playing else 0
+        artists = item.get("artists") or [{}]
+        return {"song": item.get("name", ""), "artist": artists[0].get("name", ""), "playing": playing,
+                "seconds": (item.get("duration_ms") or 0) / 1000,
+                "position": (state.get("progress_ms") or 0) / 1000 + elapsed}
 
     def _on_own_device(self, acc: Account) -> bool:
         device = ((acc.state or {}).get("device") or {}).get("name", "")
@@ -682,7 +785,7 @@ class Spotify:
 
     def _watch(self):
         # Spesso quando suona (per la barra del brano e il ballo); sul chiosco ogni 30 secondi guarda anche se
-        # qualcuno ha fatto partire la musica dal telefono, e riavvia i spotifyd che si sono chiusi.
+        # qualcuno ha fatto partire la musica dal telefono, e riavvia i Soloist che si sono chiusi.
         last_scan = 0.0
         while True:
             time.sleep(4 if self.started else 10)

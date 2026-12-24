@@ -8,6 +8,7 @@ import { createRetarget } from './mocap.js';
 import { createActivity } from './lavagna.js';
 import { createWake, BED } from './risveglio.js';
 import { createSky } from './cielo.js';
+import { toolLabel } from './attrezzi.js';
 import { createAccessories } from './accessori.js';
 import ALZARSI from './mocap/alzarsi.js';
 import STIRACCHIARSI from './mocap/stiracchiarsi.js';
@@ -210,6 +211,11 @@ function wardrobe(awake) {
 // Con la pioggia (meteo disegnato) tiene l'ombrello con la destra, davanti al petto.
 const UMBRELLA = pose({ lift: 0.55, open: 0.2, bend: 1.55, twist: 0.3, curl: 1.45, wrist: 0.1, hroll: 0.75 });   // pugno chiuso e verticale sull'asta
 let umbrellaOn = false;
+// Karaoke (karaoke.js): canta anche lei. La destra tiene il microfono davanti alla bocca, il resto balla.
+const SING = pose({ lift: 0.2, open: 0.22, bend: 2.3, twist: 0.2, curl: 1.45, wrist: 0.1, hroll: 0.75 });   // sotto il mento, di lato: la bocca si vede
+let singOn = false;
+let singMouth = 0;
+const singShape = { a: 0, e: 0, i: 0, o: 0, u: 0 };
 
 // Molla critica per ogni valore: parte e si ferma con dolcezza, senza scatti né rimbalzi.
 function spring(value, vel, target, omega, dt) {
@@ -265,11 +271,13 @@ function updateGesture(dt) {
   umbrellaOn = !!sky?.raining() && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3
     && !activity.isWriting();
   flowersOn = !!accessories?.has('fiori') && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3;
+  singOn = !!kiosk?.karaoke.singing() && dancing() && nap.waking < 0 && !nap.asleep && nap.tobed < 0;
+  accessories?.holdMic(singOn);
   for (const s of ['L', 'R']) {
-    const goal = umbrellaOn && s === 'R' ? UMBRELLA : flowersOn && s === 'L' ? FLOWERS : gesture.goal[s];
+    const goal = singOn && s === 'R' ? SING : umbrellaOn && s === 'R' ? UMBRELLA : flowersOn && s === 'L' ? FLOWERS : gesture.goal[s];
     for (const k of KEYS) {
       // Dita e polso arrivano un attimo dopo il braccio (follow-through).
-      const omega = k === 'curl' ? gesture.omega * 0.6 : (umbrellaOn && s === 'R') || (flowersOn && s === 'L') ? 4 : gesture.omega;
+      const omega = k === 'curl' ? gesture.omega * 0.6 : (singOn && s === 'R') || (umbrellaOn && s === 'R') || (flowersOn && s === 'L') ? 4 : gesture.omega;
       [gesture.cur[s][k], gesture.vel[s][k]] = spring(gesture.cur[s][k], gesture.vel[s][k], goal[k], omega, dt);
     }
   }
@@ -828,6 +836,15 @@ function animate() {
       em.setValue('aa', vowel === 'aa' ? mouthLevel : mouthLevel * 0.3);
       em.setValue('oh', vowel === 'oh' ? mouthLevel * 0.8 : 0);
       em.setValue('ou', thinkMouth);
+      // Karaoke: la bocca segue le sillabe della riga in corso.
+      const sung = singOn ? kiosk.karaoke.mouth() : null;
+      singMouth = THREE.MathUtils.lerp(singMouth, sung ? sung.open : 0, 0.45);
+      const shape = { a: 'aa', e: 'ee', i: 'ih', o: 'oh', u: 'ou' };
+      for (const [v, name] of Object.entries(shape)) {
+        singShape[v] = THREE.MathUtils.lerp(singShape[v], sung?.vowel === v ? 1 : 0, 0.35);
+        const amount = singShape[v] * singMouth * 0.85;
+        if (singOn || singShape[v] > 0.02) em.setValue(name, Math.max(name === 'ee' || name === 'ih' ? 0 : em.getValue(name) || 0, amount));
+      }
       if (nap.yawn > 0) {  // sbadiglio
         em.setValue('aa', Math.max(em.getValue('aa') || 0, 0.9 * nap.yawn));
         em.setValue('oh', Math.max(em.getValue('oh') || 0, 0.3 * nap.yawn));
@@ -966,7 +983,14 @@ if (cfg.kiosk) {
   new MutationObserver(layoutBubble).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 }
 
+let errorShown = false;   // nel fumetto c'è un avviso, non le sue parole
+function hideError() {
+  if (errorShown) $('bubble').classList.add('hidden');
+  errorShown = false;
+}
+
 function showBubble(userText, html, sticky = false) {
+  errorShown = false;
   layoutBubble();
   $('user-line').textContent = userText || '';
   $('bubble-text').innerHTML = html;
@@ -976,7 +1000,7 @@ function showBubble(userText, html, sticky = false) {
 }
 
 function appendBubbleText(text) {
-  if (newTurn) { $('bubble-text').textContent = ''; newTurn = false; layoutBubble(); }
+  if (newTurn || errorShown) { $('bubble-text').textContent = ''; newTurn = errorShown = false; layoutBubble(); }
   const el = $('bubble-text');
   el.textContent = (el.textContent + ' ' + text).trim();
   el.parentElement.scrollTop = el.parentElement.scrollHeight;
@@ -1063,6 +1087,18 @@ function handleMessage(msg) {
     case 'now_playing':
       kiosk?.nowPlaying(msg);
       break;
+    case 'karaoke':
+      kiosk?.karaoke.show(msg);
+      break;
+    case 'karaoke_reazione':
+      kiosk?.karaoke.react(msg);
+      emotion.name = { bene: 'happy', cosi: 'happy', male: 'surprised' }[msg.mood];
+      emotion.until = performance.now() + 3000;
+      if (msg.mood === 'bene') requestDance('saltelli');
+      break;
+    case 'karaoke_time':
+      kiosk?.karaoke.time(msg);
+      break;
     case 'background':
       kiosk?.setBackground(String(msg.name || ''));
       break;
@@ -1114,7 +1150,7 @@ function handleMessage(msg) {
       mood.cheer = Number(msg.cheer) || 0;
       break;
     case 'tool':
-      if (newTurn) showBubble($('user-line').textContent, `<i>(${msg.name}…)</i>`, true);
+      if (newTurn) showBubble($('user-line').textContent, `<i>${toolLabel(msg.name)}…</i>`, true);
       break;
     case 'activity':
       if (cfg.kiosk) activity.set(msg.name, msg.text || ''); // sul PC la finestra è piccola: niente lavagna
@@ -1137,7 +1173,13 @@ function handleMessage(msg) {
       break;
     case 'error':
       showBubble('', `⚠️ ${msg.message}`, true);
+      errorShown = true;
+      // Se ne va da solo, tranne quelli che valgono finché il problema c'è (error_clear) e quelli all'avvio.
+      if (!msg.sticky && nap.ready) hideTimer = setTimeout(hideError, 20000);
       if (!nap.ready) kiosk?.boot.error('Qualcosa non va: guarda il messaggio qui sopra.');
+      break;
+    case 'error_clear':
+      hideError();
       break;
     case 'workspace':
       $('folder').textContent = msg.name ? `${msg.is_file ? '📄' : '📁'} ${msg.name}` : '';

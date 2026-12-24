@@ -127,6 +127,7 @@ spotify:
   client_id: ""
   device: ""                   # PC: dove suonare (nome del dispositivo Spotify; vuoto: quello attivo o questo PC).
                                # Chiosco: prefisso dei dispositivi, «sofIA» → «sofIA (Anna)»
+  default_account: ""          # es. "Anna": l'account da usare se non riconosce chi parla, o se chi parla non ne ha uno
   redirect_port: 8768
 
 kiosk:

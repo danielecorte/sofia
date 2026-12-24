@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import collections
 import queue
+import subprocess
 import sys
 import time
 from typing import Callable, Optional
@@ -72,6 +73,7 @@ class Microphone:
         self._clip = [0, 0]
         self._clip_start = time.monotonic()
         self.clip_ratio = 0.0  # ultima finestra completa
+        self.clip_window = 0   # quante finestre finora: per non contare due volte la stessa
         self.taps: list[Callable[[np.ndarray], None]] = []  # altri ascoltatori (es. l'orecchio per la musica)
         self._stream = sd.RawInputStream(
             samplerate=SAMPLE_RATE,
@@ -90,6 +92,7 @@ class Microphone:
         self._clip[1] += a.size
         if now - self._clip_start >= 5:
             self.clip_ratio = self._clip[0] / max(1, self._clip[1])
+            self.clip_window += 1
             self._clip = [0, 0]
             self._clip_start = now
         if not self.enabled:
@@ -142,6 +145,33 @@ TOO_LOUD_MESSAGE = (
     + ("nel mixer audio (di solito tra il 30 e il 50% va bene)." if sys.platform.startswith("linux") else
        "in Impostazioni → Sistema → Audio → Input (di solito tra il 30 e il 60% va bene).")
 )
+
+
+MIC_STEP, MIC_FLOOR = 10, 60  # % del volume di PipeWire: 60% sono circa -13 dB, più giù da lontano non si sentirebbe
+
+
+def lower_mic() -> int | None:
+    """Chiosco: abbassa di un passo il microfono vero (non quello virtuale senza eco). Il volume nuovo, o None se
+    è già al minimo o non ci riesce. WirePlumber se lo ricorda anche dopo un riavvio."""
+    def pactl(*args: str) -> str:
+        return subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=5, check=True).stdout
+
+    try:
+        names = [line.split("\t")[1] for line in pactl("list", "short", "sources").splitlines() if "\t" in line]
+        real = [n for n in names if n.startswith("alsa_input.")]
+        default = pactl("get-default-source").strip()
+        # Come il filtro dell'eco (installa_chiosco.sh): prima un microfono USB, poi quello interno.
+        source = default if default in real else next((n for n in real if ".usb-" in n), real[0] if real else None)
+        if not source:
+            return None
+        now = int(pactl("get-source-volume", source).split("%")[0].split()[-1])
+        if now <= MIC_FLOOR:
+            return None
+        new = max(MIC_FLOOR, now - MIC_STEP)
+        pactl("set-source-volume", source, f"{new}%")
+        return new
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
 
 
 class UtteranceRecorder:

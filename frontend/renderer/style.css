@@ -146,11 +146,22 @@ body.kiosk {
   font-size: 18px;
 }
 /* Sfondi (frontend/genera_sfondi.py): sofIA sta davanti, il canvas della scena è trasparente. */
-body.kiosk[data-sfondo="stanza"] { background-image: url('sfondi/stanza.svg'); }
-body.kiosk[data-sfondo="bosco"] { background-image: url('sfondi/bosco.svg'); }
 body.kiosk[data-sfondo="natale"] { background-image: url('sfondi/natale.svg'); }
-body.kiosk[data-sfondo="mare"] { background-image: url('sfondi/mare.svg'); }
 body.kiosk[data-sfondo="circuito"] { background-image: url('sfondi/circuito.svg'); }
+/* Il sole si muove (sole.js, cielo.js): sta tra il cielo e quello che c'è davanti (alberi, nuvole, mare, finestra). */
+body.kiosk {
+  --sole-x: 74; --sole-y: 24; --sole-r: 3.6; --sole-c: 255, 246, 207; --sole-a: 1;
+  --sole: radial-gradient(circle at calc(var(--sole-x) * 1vw) calc(var(--sole-y) * 1vh),
+    rgba(var(--sole-c), var(--sole-a)) calc(var(--sole-r) * 1vw), rgba(var(--sole-c), calc(var(--sole-a) * 0.6)) calc(var(--sole-r) * 1vw + 1px),
+    rgba(var(--sole-c), 0) calc(var(--sole-r) * 3.4vw));
+}
+body.kiosk[data-sfondo="stanza"] { background-image: url('sfondi/stanza-davanti.svg'), var(--sole), url('sfondi/stanza.svg'); }
+body.kiosk[data-sfondo="bosco"] { background-image: url('sfondi/bosco-davanti.svg'), var(--sole), url('sfondi/bosco.svg'); }
+body.kiosk[data-sfondo="mare"] {
+  background-image: url('sfondi/mare-davanti.svg'), url('sfondi/riflesso.svg'), url('sfondi/mare-acqua.svg'), var(--sole), url('sfondi/mare.svg');
+  background-size: cover, 6.8vw 21.3vh, cover, cover, cover;
+  background-position: center, calc(var(--sole-x) * 1vw - 3.4vw) calc(53.3vh + (1 - var(--sole-a)) * 100vh), center, center, center;
+}
 #neve { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #neve.hidden { display: none; }
 body.kiosk #scene { cursor: default; }
@@ -282,6 +293,53 @@ body.panel-open #now-playing { left: 84%; max-width: 30%; }
   cursor: pointer;
 }
 .np-btn:active { background: rgba(255, 255, 255, 0.35); }
+
+.np-karaoke svg { width: 24px; height: 24px; fill: currentColor; vertical-align: middle; }
+.np-karaoke.on { background: #d9467f; }
+
+/* Karaoke (karaoke.js): il testo a sinistra, lei a destra. */
+#karaoke {
+  position: fixed;
+  left: 3%;
+  top: 150px;
+  bottom: 130px;
+  width: 58%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 26px;
+  border-radius: 26px;
+  background: rgba(30, 20, 40, 0.72);
+  color: white;
+  z-index: 3;
+}
+#karaoke.hidden { display: none; }
+body.panel-open #karaoke { display: none; }
+body.kiosk.karaoke-on #scene { left: 62%; width: 38%; }
+body.kiosk.karaoke-on #bubble { left: calc(62% + 12px); right: 12px; font-size: 17px; }
+body.kiosk.karaoke-on #status { left: 81%; }
+.kar-title { flex: none; font-size: 18px; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kar-view { position: relative; flex: 1; min-height: 0; margin-top: 10px; overflow: hidden; }
+.kar-view:not(.still) { mask-image: linear-gradient(transparent, #000 14%, #000 82%, transparent); }
+.kar-view.still { overflow-y: auto; touch-action: pan-y; }
+.kar-text { transition: transform 0.45s ease; }
+.kar-line { padding: 9px 0; font-size: 30px; line-height: 1.25; opacity: 0.6; transition: opacity 0.3s, color 0.3s; }
+.kar-line.past { opacity: 0.32; }
+.kar-line.now { opacity: 1; color: #ffd45e; font-weight: 700; }
+.kar-view.still .kar-line { font-size: 24px; padding: 3px 0; opacity: 1; }
+.kar-react {
+  position: absolute; right: 18px; bottom: 16px; padding: 8px 18px; border-radius: 24px; font-size: 24px;
+  font-weight: 700; color: white; background: #d9467f; animation: kar-react 3.2s ease both;
+}
+.kar-react.cosi { background: #7b5cc4; }
+.kar-react.male { background: #4f6480; }
+@keyframes kar-react {
+  0% { opacity: 0; transform: scale(0.5) rotate(-6deg); }
+  10% { opacity: 1; transform: scale(1.12) rotate(-3deg); }
+  18%, 82% { opacity: 1; transform: scale(1) rotate(-3deg); }
+  100% { opacity: 0; transform: translateY(-24px) rotate(-3deg); }
+}
+.kar-note { padding: 12px 0; font-size: 22px; opacity: 0.8; }
 
 /* ------------------------------------------------------------------ chiosco: orologio e meteo (widgets.js) */
 #orologio, #meteo {
@@ -495,6 +553,29 @@ body.avvio-in-corso #status, body.avvio-in-corso #mic-btn { visibility: hidden; 
 #agg .agg-no { background: rgba(255, 255, 255, 0.18); }
 body.panel-open #agg { display: none; }
 
+/* Aggiornamento di sofIA in corso: al posto dell'etichetta degli aggiornamenti di Debian. */
+#agg-sofia {
+  position: fixed;
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%);
+  z-index: 5;
+  min-width: min(36vw, 480px);
+  padding: 12px 24px 14px;
+  color: white;
+  font-size: 18px;
+  text-align: center;
+  white-space: nowrap;
+  background: rgba(30, 20, 40, 0.65);
+  border-radius: 22px;
+  box-shadow: 0 4px 18px rgba(20, 10, 30, 0.25);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+#agg-sofia.hidden, #agg-sofia .as-barra.hidden, body.sofia-si-aggiorna #agg { display: none; }
+#agg-sofia .as-barra { height: 8px; margin-top: 10px; background: rgba(255, 255, 255, 0.18); border-radius: 4px; overflow: hidden; }
+#agg-sofia .as-pieno { height: 100%; width: 0; background: #e2588f; border-radius: 4px; transition: width 1.2s linear; }
+
 #matrix { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; background: #000; }
 #matrix.hidden { display: none; }
 body.kiosk.matrix #neve { display: none; }
@@ -626,11 +707,11 @@ body:has(.kdoc:not(.closing)) #bubble { left: 352px !important; right: 16px !imp
 .cielo-coperto { opacity: 0; transition: opacity 8s;
   background: linear-gradient(to bottom, rgb(132, 140, 152) 0, rgba(140, 148, 160, 0.85) 30%, rgba(150, 158, 170, 0) 62%); }
 .cielo-sole { transition: opacity 20s;
-  background: radial-gradient(circle at 86% 9%, rgba(255, 244, 190, 0.95) 0, rgba(255, 222, 130, 0.45) 9%, rgba(255, 210, 120, 0) 38%); }
-.cielo-sole::after { content: ""; position: absolute; left: 86%; top: 9%; width: 900px; height: 900px; margin: -450px 0 0 -450px;
+  background: radial-gradient(circle at calc(var(--sole-x) * 1%) calc(var(--sole-y) * 1%), rgba(var(--sole-c), 0.5) 0, rgba(var(--sole-c), 0.28) 9%, rgba(var(--sole-c), 0) 38%); }
+.cielo-sole::after { content: ""; position: absolute; left: calc(var(--sole-x) * 1%); top: calc(var(--sole-y) * 1%); width: 900px; height: 900px; margin: -450px 0 0 -450px;
   background: repeating-conic-gradient(rgba(255, 240, 190, 0.22) 0 6deg, rgba(255, 240, 190, 0) 6deg 18deg);
   -webkit-mask: radial-gradient(circle, #000 0, rgba(0, 0, 0, 0.6) 25%, transparent 62%);
-  animation: raggi 90s linear infinite; }
+  opacity: var(--sole-raggi, 1); animation: raggi 90s linear infinite; }
 @keyframes raggi { to { transform: rotate(360deg); } }
 .cielo-luna { position: absolute; top: 7%; right: 11%; width: 64px; height: 64px; border-radius: 50%; transition: opacity 20s;
   box-shadow: inset -16px 8px 0 0 #f7f0c8, 0 0 40px rgba(247, 240, 200, 0.35); }

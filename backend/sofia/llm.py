@@ -253,6 +253,8 @@ class ClaudeBrain(Brain):
             return "[triste] Non riesco a connettermi a internet."
         if isinstance(e, anthropic.APIStatusError):
             print(f"[llm] errore API {e.status_code}: {e.message}")
+            if "credit balance" in str(e.message):
+                return "[triste] Il credito del mio cervello è finito: va ricaricato sul sito di Anthropic."
             return "[triste] C'è stato un errore con il servizio, riprova."
         return None
 
@@ -282,6 +284,18 @@ class ClaudeBrain(Brain):
     ) -> None:
         self._maybe_reset()
         self.last_activity = time.time()
+        before = len(self.history)
+        try:
+            self._turn(user_text, on_text, ask_confirmation, on_tool, should_stop)
+        except Exception:
+            # Turno fallito (rete, credito finito…): via dalla cronologia. Un messaggio di sistema senza la risposta
+            # dopo farebbe rifiutare anche tutte le richieste seguenti.
+            del self.history[before:]
+            raise
+        self._trim()
+        self.last_activity = time.time()
+
+    def _turn(self, user_text, on_text, ask_confirmation, on_tool, should_stop) -> None:
         self.history.append({"role": "user", "content": user_text})
         # Data e ora come messaggio di sistema a metà conversazione: resta nella cronologia
         # (così il prefisso non cambia tra un giro di tool e l'altro) e non invalida la cache.
@@ -331,7 +345,7 @@ class ClaudeBrain(Brain):
                 break
             if response.stop_reason == "max_tokens":
                 on_text(" La risposta è stata troncata.")
-                self.history.pop()
+                self.history[-1] = {"role": "assistant", "content": "(risposta troncata)"}
                 break
 
             results = []
@@ -346,9 +360,6 @@ class ClaudeBrain(Brain):
                     "is_error": is_error,
                 })
             self.history.append({"role": "user", "content": results})
-
-        self._trim()
-        self.last_activity = time.time()
 
 
 # ================================================================ OpenAI e modelli locali
