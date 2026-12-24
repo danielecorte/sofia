@@ -443,6 +443,7 @@ ipcMain.handle('sofia-update', () => {
 function kioskMenuTemplate() {
   return [
     { label: 'Parla adesso', click: () => win.webContents.send('tray', 'wake') },
+    { label: '📅 Calendario', click: () => win.webContents.send('tray', 'calendario') },
     { label: 'Scrivi un messaggio', click: () => { win.focus(); win.webContents.send('tray', 'text'); } },
     { label: 'Interrompi', click: () => win.webContents.send('tray', 'stop') },
     { type: 'separator' },

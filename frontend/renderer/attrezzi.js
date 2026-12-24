@@ -11,7 +11,7 @@ const LABELS = {
   cancel_agenda_reading: "sistemo l'agenda", set_agenda_reminders: 'sistemo i promemoria',
   play_music: 'cerco la musica', media: 'regolo la musica',
   connect_spotify: 'apro Spotify', unlink_spotify: 'scollego Spotify', spotify_accounts: 'guardo gli account di Spotify',
-  dance: 'mi preparo a ballare', karaoke: 'cerco il testo della canzone', change_look: 'mi cambio', set_background: 'cambio lo sfondo',
+  dance: 'mi preparo a ballare', karaoke: 'cerco il testo della canzone', change_look: 'mi cambio', wear_costume: 'mi cambio', set_background: 'cambio lo sfondo',
   set_clock_style: "cambio l'orologio", show_page: 'apro la pagina', close_panel: 'chiudo il pannello',
   show_home: 'torno alla schermata iniziale', open: 'apro',
   create_document: 'scrivo il documento', create_presentation: 'preparo la presentazione',

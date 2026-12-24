@@ -232,6 +232,15 @@ export function initKiosk({ send, fit, onWeather }) {
     requestAnimationFrame(() => window.sofia.openPage(url, pageRect()));
   }
 
+  // Dal menu: il pannello si apre subito, gli impegni arrivano dopo qualche istante.
+  function waitCalendar() {
+    if (kind === 'page') window.sofia.closePage();
+    body.replaceChildren(el('div', 'panel-loading', 'Apro il calendario…'));
+    open('page', 'Calendario');
+    back.classList.add('hidden');
+    kind = 'wait';
+  }
+
   function showCalendar(msg) {
     if (msg.refresh) {
       if (kind === 'calendar') wall.refresh(msg);
@@ -259,7 +268,30 @@ export function initKiosk({ send, fit, onWeather }) {
     document.body.classList.toggle('karaoke-on', on);
     fit(); // lei si sposta a destra, come con i pannelli
   });
-  music.append(note, karaoke.button, pauseBtn, mkBtn('⏭', 'successivo', 'Brano successivo'), mkBtn('⏹', 'stop', 'Ferma la musica'));
+  // Volume della musica: i tocchi si sommano subito sullo schermo, il comando parte quando ci si ferma un attimo.
+  const VOLUME_STEP = 10;
+  const volume = el('span', 'np-volume');
+  const level = el('span', 'np-level');
+  let vol = null, volTimer = 0, volTouched = 0;
+  const showVolume = (v) => { vol = v; level.textContent = `${v}%`; down.disabled = v <= 0; up.disabled = v >= 100; };
+  const volBtn = (text, label, dir) => {
+    const b = el('button', 'np-btn', text);
+    b.title = label;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (vol === null) return;
+      // Sempre su multipli di 10: da 73 si va a 80 o a 70.
+      const next = dir > 0 ? Math.floor(vol / VOLUME_STEP + 1) * VOLUME_STEP : Math.ceil(vol / VOLUME_STEP - 1) * VOLUME_STEP;
+      showVolume(Math.max(0, Math.min(100, next)));
+      volTouched = performance.now();
+      clearTimeout(volTimer);
+      volTimer = setTimeout(() => send({ type: 'music_control', action: 'volume', level: vol }), 250);
+    };
+    return b;
+  };
+  const down = volBtn('🔉', 'Abbassa la musica', -1), up = volBtn('🔊', 'Alza la musica', 1);
+  volume.append(down, level, up);
+  music.append(note, volume, karaoke.button, pauseBtn, mkBtn('⏭', 'successivo', 'Brano successivo'), mkBtn('⏹', 'stop', 'Ferma la musica'));
   document.body.append(music);
 
   function nowPlaying(msg) {
@@ -268,6 +300,9 @@ export function initKiosk({ send, fit, onWeather }) {
     note.textContent = `♪ ${msg.title || msg.query || ''}` + (msg.account ? ` · ${msg.account}` : '');
     pauseBtn.textContent = msg.playing ? '⏸' : '▶';
     pauseBtn.title = msg.playing ? 'Pausa' : 'Riprendi';
+    // Alcuni dispositivi di Spotify non dicono il volume: niente pulsanti. Subito dopo un tocco vale quello scelto.
+    volume.classList.toggle('hidden', !Number.isFinite(msg.volume));
+    if (Number.isFinite(msg.volume) && (vol === null || performance.now() - volTouched > 3000)) showVolume(Math.round(msg.volume));
   }
 
   // ------------------------------------------------------------ microfono
@@ -465,6 +500,7 @@ export function initKiosk({ send, fit, onWeather }) {
   return {
     boot,
     document: showDocument,
+    waitCalendar,
     openMenu,
     closeMenu,
     setBackground,

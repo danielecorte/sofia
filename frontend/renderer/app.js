@@ -10,6 +10,8 @@ import { createWake, BED } from './risveglio.js';
 import { createSky } from './cielo.js';
 import { toolLabel } from './attrezzi.js';
 import { createAccessories } from './accessori.js';
+import { createKpop, KPOP_BEATS } from './kpop.js';
+import { COSTUMES, costumeFor, DAY_ONLY, holiday } from './feste.js';
 import ALZARSI from './mocap/alzarsi.js';
 import STIRACCHIARSI from './mocap/stiracchiarsi.js';
 
@@ -98,7 +100,9 @@ async function loadVRM(buffer) {
     VRMUtils.deepDispose(vrm.scene);
   }
   vrm = loaded;
-  look = applyLook(vrm, cfg.look);
+  look = normalizeLook(cfg.look);
+  costume = todayCostume();
+  applyLook(vrm, dressed(look));
   sendParts();
   axisFlip = loaded.meta?.metaVersion === '0' ? -1 : 1;
   scene.add(vrm.scene);
@@ -194,6 +198,43 @@ const FLOWERS = pose({ lift: 0.5, open: 0.12, bend: 1.6, twist: 0.45, curl: 1.0 
 let flowersOn = false;
 let wardrobeAt = 0;
 
+// Costume della festa di oggi (feste.js), o quello chiesto a voce. I suoi colori stanno sopra il look, che resta com'è.
+let costume = '';
+function todayCostume() {
+  if (!cfg.kiosk) return '';
+  let choice = null;
+  try { choice = JSON.parse(localStorage.getItem('sofia-costume')); } catch { /* scelta illeggibile: vale la festa */ }
+  const name = costumeFor(choice);
+  return name && name === holiday() && choice?.name !== name && look?.accessori === false ? '' : name;
+}
+const dressed = (base) => (COSTUMES[costume] ? { ...base, colors: { ...base.colors, ...COSTUMES[costume].colors },
+  exact: Object.keys(COSTUMES[costume].colors) } : base);
+
+function updateCostume() {
+  const next = todayCostume();
+  if (next === costume || !vrm) return;
+  costume = next;
+  applyLookLive(vrm, dressed(look));
+  wardrobeAt = 0;
+}
+
+/** Chiesto a voce: un costume, «» per toglierlo, «automatico» per tornare alle feste. Vale fino a mezzanotte. */
+function chooseCostume(name) {
+  const d = new Date();
+  if (name === 'automatico') localStorage.removeItem('sofia-costume');
+  else localStorage.setItem('sofia-costume', JSON.stringify({ name, day: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` }));
+  updateCostume();
+}
+
+/** Vestiti del meteo e costume insieme: il costume toglie quelli che non ci stanno. */
+function outfit(awake) {
+  const c = COSTUMES[costume];
+  // Col K-pop niente muffole: le dita si devono vedere.
+  const base = wardrobe(awake).filter((n) => n !== 'muffole' || !dance.kpop);
+  if (!c) return base;
+  return [...new Set([...base.filter((n) => !c.off.includes(n)), ...c.on.filter((n) => awake || !DAY_ONLY.has(n))])];
+}
+
 /** Cosa indossa adesso: dal meteo (temperatura, sole, giorno o notte) e dalla stagione. */
 function wardrobe(awake) {
   const w = sky?.weather();
@@ -270,7 +311,7 @@ function updateGesture(dt) {
   }
   umbrellaOn = !!sky?.raining() && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3
     && !activity.isWriting();
-  flowersOn = !!accessories?.has('fiori') && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3;
+  flowersOn = !!accessories?.holding() && nap.waking < 0 && !nap.asleep && nap.tobed < 0 && !dancing() && sit.weight < 0.3;
   singOn = !!kiosk?.karaoke.singing() && dancing() && nap.waking < 0 && !nap.asleep && nap.tobed < 0;
   accessories?.holdMic(singOn);
   for (const s of ['L', 'R']) {
@@ -343,13 +384,16 @@ const DANCE_MOVES = [
     return [{ L: Y, R: Y }, { L: Y, R: Y }, { L: M, R: M }, { L: M, R: M },
             { L: Clo, R: Chi, tilt: -0.4 }, { L: Clo, R: Chi, tilt: -0.4 }, { L: A, R: A }, { L: A, R: A }];
   })() },
+  // Coreografia intera, con passi e corpo suoi (kpop.js): le braccia cambiano a mezza battuta in updateDance.
+  { name: 'kpop', kpop: true, beats: KPOP_BEATS, show: KPOP_BEATS * 2, arms: [{ L: REST, R: REST }] },
 ];
 // Nomi delle mosse che si possono chiedere a voce (strumento dance del backend).
 const DANCE_BY_NAME = Object.fromEntries(DANCE_MOVES.map((m, i) => [m.name, i]));
 const SHOW_BEATS = 16;   // senza musica, una mossa chiesta a voce dura 16 battute
 // bpm e fase arrivano dal desktop quando il microfono sente la musica; altrimenti tempo fisso.
 const dance = { tilt: 0, tiltVel: 0, tiltGoal: 0, music: false, weight: 0, vel: 0, beat: 0, lastBeat: -1, move: 3, bpm: DANCE_BPM, phaseErr: 0,
-                moveStart: 0, show: 0, wanted: -1, keep: 0 };
+                moveStart: 0, show: 0, wanted: -1, keep: 0, kpop: 0, kpopVel: 0 };
+const kpop = createKpop((n) => bone(n));
 // Balla se c'è musica o se le hanno chiesto una mossa, ma solo quando non sta facendo altro.
 const dancing = () => (dance.music || dance.show > 0) && state === 'idle' && !!vrm;
 
@@ -358,7 +402,7 @@ function requestDance(name) {
   const i = DANCE_BY_NAME[name];
   if (i === undefined) return;
   dance.wanted = i;
-  if (!dance.music) { dance.show = SHOW_BEATS; dance.bpm = DANCE_BPM; }
+  if (!dance.music) { dance.show = DANCE_MOVES[i].show || SHOW_BEATS; dance.bpm = DANCE_BPM; }
 }
 
 function syncDance(msg) {
@@ -606,6 +650,7 @@ const legs = { len: 0.8, hipsY: 0, seat: 0.7 };
 
 function measureLegs() {
   const up = bone('leftUpperLeg'), foot = bone('leftFoot'), hips = bone('hips');
+  kpop.measure();
   if (hips) legs.hipsY = hips.position.y;
   if (up && foot) legs.len = up.getWorldPosition(new THREE.Vector3()).distanceTo(foot.getWorldPosition(new THREE.Vector3()));
   // Per sedersi per terra: quanto scende il bacino perché arrivi appena sopra le caviglie.
@@ -616,7 +661,12 @@ function updateDance(dt, t) {
   const target = dancing() ? 1 : 0;
   [dance.weight, dance.vel] = spring(dance.weight, dance.vel, target, 2.5, dt);
   [dance.tilt, dance.tiltVel] = spring(dance.tilt, dance.tiltVel, target ? dance.tiltGoal : 0, 7, dt);
-  if (dance.weight < 0.002) { dance.weight = 0; dance.spin = 0; return; }
+  // Il K-pop entra e esce in fretta, e l'inquadratura si allarga per far vedere anche i passi.
+  const kpopOn = target && DANCE_MOVES[dance.move].kpop && dance.lastBeat >= dance.moveStart ? 1 : 0;
+  [dance.kpop, dance.kpopVel] = spring(dance.kpop, dance.kpopVel, kpopOn, 6, dt);
+  if (dance.kpop < 0.002 && !kpopOn) dance.kpop = 0;
+  if (!!dance.kpop !== !!dance.kpopWas) { dance.kpopWas = !!dance.kpop; wardrobeAt = 0; }
+  if (dance.weight < 0.002 && !dance.kpop) { dance.weight = 0; dance.spin = 0; return; }
   const fix = dance.phaseErr * Math.min(1, dt * 3);
   dance.phaseErr -= fix;
   dance.beat += (dt * dance.bpm) / 60 + fix;
@@ -626,8 +676,8 @@ function updateDance(dt, t) {
       dance.move = dance.wanted;
       dance.wanted = -1;
       dance.moveStart = n;
-      dance.keep = SHOW_BEATS;
-    } else if ((n - dance.moveStart) % 8 === 0 && dance.keep <= 0) {  // nuovo passo, diverso dal precedente
+      dance.keep = DANCE_MOVES[dance.move].show || SHOW_BEATS;
+    } else if ((n - dance.moveStart) % (DANCE_MOVES[dance.move].beats || 8) === 0 && dance.keep <= 0) {  // nuovo passo, diverso dal precedente
       let m;
       do { m = Math.floor(Math.random() * DANCE_MOVES.length); } while (m === dance.move);
       dance.move = m;
@@ -642,6 +692,10 @@ function updateDance(dt, t) {
     gesture.leanGoal = mv.body?.spin ? 0 : n % 2 ? 0.5 : -0.5;
   }
   dance.lastBeat = n;
+  if (dance.kpop > 0) {
+    const arms = kpop.update(dt, dance.beat - dance.moveStart, dance.bpm, dance.kpop);
+    if (kpopOn) { gesture.goal = arms; gesture.omega = kpop.snap; gesture.leanGoal = 0; }
+  }
 }
 
 /** Corpo che balla: ginocchia, fianchi, busto e testa, pesati da dance.weight; saltelli e giravolte per le mosse
@@ -672,6 +726,7 @@ function applyDance(f) {
     if (low) low.rotation.x = 2 * knee * f;
     if (foot) foot.rotation.x = (-knee + 0.35 * air) * f;  // in aria le punte vanno giù
   }
+  if (dance.kpop > 0) kpop.lower(f);
 }
 
 const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
@@ -736,6 +791,7 @@ function animate() {
     if (spine) spine.rotation.set(Math.sin(breath) * 0.015 * (1 + 0.6 * tired) * f, Math.sin(t * 0.5) * 0.03 + gesture.lean * 0.07 - dside * 0.1 * dw,
       (Math.sin(t * 0.7) * 0.02 - dside * 0.1 * dw + dance.tilt * 0.55 * dw) * f);
     if (chest) { chest.rotation.x = Math.sin(breath + 0.5) * 0.02 * f; chest.rotation.z = dance.tilt * 0.45 * dw * f; }
+    if (dance.kpop > 0) kpop.torso(spine, chest, f);
     const sw = sit.weight;
     if (spine && sw) spine.rotation.x += (0.18 - 0.08 * Math.sin(sit.sigh * Math.PI)) * sw * f;
     if (chest && sw) chest.rotation.x += 0.1 * sw * f;
@@ -763,6 +819,8 @@ function animate() {
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, tiltZ * f, 0.08);
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, tiltX * f, 0.08);
     }
+    if (dance.kpop > 0) kpop.head(head, f);
+    else if (head) { head.rotation.y = 0; }
     if (neck) neck.rotation.y = Math.sin(t * 0.4) * 0.05;
 
     // Sguardo: in alto di lato quando pensa, altrimenti segue il cursore del mouse.
@@ -828,6 +886,7 @@ function animate() {
         em.setValue('happy', (em.getValue('happy') || 0) * (1 - nap.eyes));
         em.setValue('relaxed', Math.max(em.getValue('relaxed') || 0, 0.4 * nap.eyes));
       }
+      if (em.getExpression?.('blinkRight')) em.setValue('blinkRight', dance.kpop > 0 ? kpop.wink() : 0);
       if (dw > 0 && emotion.weight < 0.5) em.setValue('happy', Math.max(em.getValue('happy') || 0, 0.55 * dw));  // si diverte
       // "Mmh...": bocca un po' a cuore mentre pensa.
       thinkMouth = THREE.MathUtils.lerp(thinkMouth, state === 'thinking' ? 0.22 : (0.15 + 0.25 * sit.sigh) * (sit.on ? sw : 0), 0.06);  // broncio
@@ -854,6 +913,11 @@ function animate() {
     placeZzz();
     // Inquadratura: scende con lei quando si siede o è distesa per terra.
     let camY = frame.centerY + (frame.sitCenterY - frame.centerY) * Math.min(1, sw * 1.15), camZ = frame.dist;
+    if (dance.kpop > 0 && !nap.wide) {   // figura intera, con lo spazio per le braccia alzate
+      const h = 2.25;
+      camY += (0.92 - camY) * dance.kpop;
+      camZ += (h / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) - camZ) * dance.kpop;
+    }
     if (nap.wide > 0) {
       // Risveglio: inquadratura larga, prima sul letto e poi su tutta lei in piedi (per il calcio).
       const view = (cy, h) => [cy, h / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))];
@@ -871,7 +935,8 @@ function animate() {
     wake?.update(dt);
     if (accessories && (wardrobeAt -= dt) <= 0) {
       wardrobeAt = 3;
-      accessories.set(wardrobe(nap.waking < 0 && !nap.asleep && nap.tobed < 0));
+      updateCostume();
+      accessories.set(outfit(nap.waking < 0 && !nap.asleep && nap.tobed < 0));
     }
     accessories?.update(dt);
     sky?.update(dt, umbrellaOn && Math.abs(gesture.cur.R.bend - UMBRELLA.bend) < 0.35);   // apre l'ombrello con la mano in posizione
@@ -1073,7 +1138,8 @@ function changeLook(msg) {
     else delete next.colors[part];
   }
   for (const k of ['ears', 'tail', 'horns', 'extraColor', 'head', 'smile']) if (k in msg) next[k] = msg[k];
-  look = applyLookLive(vrm, next);
+  look = normalizeLook(next);
+  applyLookLive(vrm, dressed(look));
   cfg.look = look;
   frameCamera(); // con le orecchie o la testa più grande cambia l'inquadratura
   window.sofia.saveLook?.(look);
@@ -1101,6 +1167,9 @@ function handleMessage(msg) {
       break;
     case 'background':
       kiosk?.setBackground(String(msg.name || ''));
+      break;
+    case 'costume':
+      chooseCostume(String(msg.name || ''));
       break;
     case 'look':
       changeLook(msg);
@@ -1337,6 +1406,7 @@ if (cfg.kiosk) {
 }
 
 window.sofia.onTray((action) => {
+  if (action === 'calendario') { kiosk?.waitCalendar(); send({ type: 'calendario' }); return; } // il backend risponde aprendo il pannello
   if (action === 'wake') send({ type: 'wake' });
   else if (action === 'text') openTextInput();
   else if (action === 'stop') { stopAudio(); send({ type: 'stop' }); }

@@ -322,12 +322,30 @@ class Assistant:
                 self.toolbox.avatar_parts = msg["parts"][:40]
             elif kind == "music_control" and self.toolbox.player:
                 # Tasti del brano in corso (chiosco). mpv risponde subito, ma lo stop aspetta che il processo esca.
-                action = str(msg.get("action", ""))
-                threading.Thread(target=self.toolbox.player.control, args=(action,), daemon=True).start()
+                action, level = str(msg.get("action", "")), msg.get("level")
+                level = int(level) if isinstance(level, (int, float)) else None   # solo per il volume
+                threading.Thread(target=self.toolbox.player.control, args=(action, level), daemon=True).start()
             elif kind == "karaoke" and self.toolbox.karaoke:  # il microfono nella barra del brano
                 threading.Thread(target=self.toolbox.karaoke.toggle, daemon=True).start()
+            elif kind == "calendario":  # dal menu del chiosco: si apre senza passare dal modello
+                threading.Thread(target=self._open_calendar, daemon=True).start()
             elif kind == "pdf_result":
                 self.pdf_results[msg.get("id")] = msg
+
+    def _open_calendar(self):
+        tool = self.toolbox.tools.get("show_calendar")
+        if tool is None:
+            self.send({"type": "panel", "kind": "close"})
+            self.announcements.append("Non c'è ancora un calendario: si aggiunge dalle Impostazioni.")
+            return
+        try:
+            result = tool.func()
+        except Exception as e:  # noqa: BLE001
+            result = str(e)
+        if not result.startswith("Calendario da parete"):
+            print(f"[calendari] {result}")
+            self.send({"type": "panel", "kind": "close"})
+            self.announcements.append("Non riesco a leggere il calendario adesso. Riprova tra poco.")
 
     # -------------------------------------------------------------- stato e voce
 

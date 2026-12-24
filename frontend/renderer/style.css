@@ -264,7 +264,11 @@ body.panel-open #mic-btn { left: calc(68% + 16px); } /* sotto la pagina web non 
   z-index: 3;
 }
 #now-playing.hidden { display: none; }
-body.panel-open #now-playing { left: 84%; max-width: 30%; }
+/* Nella colonna stretta il titolo va sopra e i pulsanti sotto, più in alto del microfono. */
+body.panel-open #now-playing { left: 84%; max-width: 30%; width: 30%; box-sizing: border-box; bottom: 88px; flex-wrap: wrap; justify-content: center; gap: 4px; }
+body.panel-open .np-title { flex: 1 0 100%; text-align: center; }
+body.panel-open .np-btn { width: 40px; height: 40px; }
+body.panel-open .np-level { display: none; }
 .np-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
 .np-btn {
   flex: none;
@@ -278,6 +282,10 @@ body.panel-open #now-playing { left: 84%; max-width: 30%; }
   cursor: pointer;
 }
 .np-btn:active { background: rgba(255, 255, 255, 0.35); }
+.np-btn:disabled { opacity: 0.4; }
+.np-volume { flex: none; display: flex; align-items: center; gap: 4px; }
+.np-volume.hidden { display: none; }
+.np-level { min-width: 48px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
 
 .np-karaoke svg { width: 24px; height: 24px; fill: currentColor; vertical-align: middle; }
 .np-karaoke.on { background: #d9467f; }

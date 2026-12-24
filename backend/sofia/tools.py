@@ -1183,7 +1183,7 @@ class ToolBox:
             ))
 
     def _add_dance_tool(self):
-        mosse = ["macarena", "ymca", "piroetta", "saltelli", "pugni", "braccia in alto", "battimani", "groove"]
+        mosse = ["kpop", "macarena", "ymca", "piroetta", "saltelli", "pugni", "braccia in alto", "battimani", "groove"]
 
         def dance(move: str) -> str:
             move = move.strip().lower()
@@ -1196,7 +1196,7 @@ class ToolBox:
 
         self._add(Tool(
             "dance",
-            "Fai una mossa di ballo sullo schermo («fai la macarena», «balla la YMCA», «fai una piroetta», «salta a "
+            "Fai una mossa di ballo sullo schermo («balla il K-pop» = kpop, una coreografia intera; «fai la macarena», «balla la YMCA», «fai una piroetta», «salta a "
             "ritmo»). Con la musica che suona continui poi a ballare da sola; senza musica la mossa dura qualche "
             "secondo. Rispondi con una frase brevissima («Ecco la macarena!»): balli appena hai finito di parlare.",
             _obj({"move": {"type": "string", "enum": mosse}}, ["move"]),
@@ -1293,6 +1293,34 @@ class ToolBox:
                 "reset": {"type": "boolean", "description": "true = tutto il modello com'era in origine (poi si applica il resto)"},
             }, []),
             change_look,
+        ))
+
+        if self.kiosk:
+            self._add_costume_tool()
+
+    def _add_costume_tool(self):
+        # Gli stessi nomi di frontend/renderer/feste.js.
+        costumi = {"natale": "Natale", "capodanno": "Capodanno", "befana": "Befana", "san_valentino": "San Valentino",
+                   "carnevale": "Carnevale", "festa_della_donna": "festa della donna", "pasqua": "Pasqua",
+                   "tricolore": "tricolore", "ferragosto": "Ferragosto", "halloween": "Halloween"}
+
+        def wear_costume(costume: str) -> str:
+            if costume not in costumi and costume not in ("nessuno", "automatico"):
+                return "Costumi: " + ", ".join(costumi) + ", nessuno, automatico."
+            self.ui({"type": "costume", "name": "" if costume == "nessuno" else costume})
+            if costume == "nessuno":
+                return "Tolto: per oggi niente costume."
+            if costume == "automatico":
+                return "Fatto: mi vesto a tema solo nei giorni di festa."
+            return f"Fatto: costume di {costumi[costume]}, fino a mezzanotte."
+
+        self._add(Tool(
+            "wear_costume",
+            "Mette o toglie i TUOI costumi delle feste (vestiti e accessori sull'avatar). Nei giorni di festa ti vesti a "
+            "tema da sola: usalo solo se lo chiedono («vestiti da Halloween», «fammi vedere il costume di Pasqua», «togliti il "
+            "cappello da Babbo Natale» = nessuno, «torna normale» = automatico). Dura fino a mezzanotte.",
+            _obj({"costume": {"type": "string", "enum": [*costumi, "nessuno", "automatico"]}}, ["costume"]),
+            wear_costume,
         ))
 
     def _add_network_tools(self):

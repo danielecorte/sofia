@@ -185,7 +185,8 @@ class Player:
         title = self._get("media-title") or ""
         if str(title).startswith("ytsearch"):
             title = ""
-        return {"type": "now_playing", "playing": bool(self.playing), "title": str(title), "query": self.query}
+        return {"type": "now_playing", "playing": bool(self.playing), "title": str(title), "query": self.query,
+                "volume": self.volume}
 
     def karaoke(self, fresh: bool = False) -> dict | None:
         """Per il karaoke: canzone, artista (dal titolo del video), durata e punto in cui è (secondi)."""

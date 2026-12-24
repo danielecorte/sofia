@@ -4,6 +4,7 @@
 // con il modello a riposo), tranne i fiori, che restano dritti nella mano sinistra (aggiornati a ogni fotogramma).
 import * as THREE from 'three';
 import { headInfo } from './look.js';
+import { festiveItems } from './feste.js';
 
 const toon = (hex) => new THREE.MeshToonMaterial({ color: new THREE.Color(hex) });
 
@@ -175,6 +176,21 @@ function mittenFist() {
   return { group: g, fist, thumb, cuff };
 }
 
+/** Il punto più avanti del petto (vestiti compresi) vicino a x, y: per appuntarci la coccarda. */
+function chestSurface(vrm, x, y) {
+  const v = new THREE.Vector3();
+  let best = -Infinity;
+  vrm.scene.traverse((o) => {
+    const pos = o.isMesh && o.geometry?.attributes?.position;
+    if (!pos || /hair/i.test(o.name) || /hair/i.test([].concat(o.material)[0]?.name || '')) return;
+    for (let i = 0; i < pos.count; i += 2) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      if (Math.abs(v.y - y) < 0.02 && Math.abs(v.x - x) < 0.02 && v.z > best) best = v.z;
+    }
+  });
+  return Number.isFinite(best) ? new THREE.Vector3(x, y, best + 0.008) : null;
+}
+
 /** Il punto più avanti del viso all'altezza degli occhi (le palpebre), per appoggiarci gli occhiali. */
 function faceFront(vrm, x, y, gap, fallback) {
   const v = new THREE.Vector3();
@@ -250,11 +266,17 @@ export function createAccessories(vrm) {
   });
   let mittK = 0;
   const tmp = new THREE.Vector3(), acc = new THREE.Vector3(), q = new THREE.Quaternion();
-  // Fiori: non attaccati, li tiene la mano sinistra (update).
-  const flowers = bouquet();
-  flowers.visible = false;
-  flowers.userData.k = 0;
-  vrm.scene.parent?.add(flowers);
+  // Costumi delle feste (feste.js).
+  const festive = festiveItems({ add, info, r, head, chestBone, neck, eye: { x: eyeX, y: eyeY, z: eyeZ, gap: Math.max(0.07, eyeGap) },
+    surface: (x, y) => chestSurface(vrm, x, y)?.z ?? null,
+    chestFront: neck && chestSurface(vrm, neck.x + 0.06, neck.y - 0.13) });
+  // Fiori, cestino, zucca e calza: non attaccati, li tiene la mano sinistra (update).
+  const held = { fiori: bouquet(), ...festive };
+  for (const o of Object.values(held)) {
+    o.visible = false;
+    o.userData.k = 0;
+    vrm.scene.parent?.add(o);
+  }
   const hand = new THREE.Vector3();
   // Microfono del karaoke: nel pugno destro, puntato verso la bocca.
   const mic = microphone();
@@ -268,7 +290,11 @@ export function createAccessories(vrm) {
 
   let wanted = new Set();
   return {
-    set(names) { wanted = new Set(names); },
+    set(names) {
+      for (const n of names) if (!wanted.has(n)) for (const o of items[n] || []) o.userData.dress?.();
+      wanted = new Set(names);
+    },
+    holding: () => Object.keys(held).some((n) => wanted.has(n)),
     has: (name) => wanted.has(name),
     holdMic(on) { micWanted = on; },
     /** Comparsa e scomparsa con un piccolo «pop»; i fiori seguono la mano sinistra. */
@@ -316,13 +342,19 @@ export function createAccessories(vrm) {
           if (half > 1e-4) m.thumb.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.normalize());
         }
       }
-      flowers.userData.k += ((wanted.has('fiori') ? 1 : 0) - flowers.userData.k) * k;
-      flowers.visible = flowers.userData.k > 0.01;
-      if (flowers.visible) {
-        norm('leftHand')?.getWorldPosition(hand);
-        flowers.position.copy(hand).add(new THREE.Vector3(-0.01, -0.02, 0.03));
-        flowers.rotation.set(0.25, 0, 0.15);   // un po' verso chi guarda e in fuori
-        flowers.scale.setScalar(Math.max(0.0001, flowers.userData.k));
+      for (const [name, o] of Object.entries(held)) {
+        o.userData.k += ((wanted.has(name) ? 1 : 0) - o.userData.k) * k;
+        o.visible = o.userData.k > 0.01;
+        if (!o.visible) continue;
+        if (name === 'fiori') {
+          norm('leftHand')?.getWorldPosition(hand);
+          o.position.copy(hand).add(new THREE.Vector3(-0.01, -0.02, 0.03));
+          o.rotation.set(0.25, 0, 0.15);   // un po' verso chi guarda e in fuori
+        } else {   // appesi alla mano chiusa: restano dritti
+          (norm('leftMiddleProximal') || norm('leftHand'))?.getWorldPosition(hand);
+          o.position.copy(hand).add(new THREE.Vector3(0, -0.012, 0.012));
+        }
+        o.scale.setScalar(Math.max(0.0001, o.userData.k));
       }
       mic.userData.k += ((micWanted ? 1 : 0) - mic.userData.k) * k;
       mic.visible = mic.userData.k > 0.01;
@@ -345,7 +377,7 @@ export function createAccessories(vrm) {
         o.removeFromParent();
         o.traverse((m) => { m.geometry?.dispose(); m.material?.dispose(); });
       }
-      flowers.removeFromParent();
+      for (const o of Object.values(held)) o.removeFromParent();
       mic.removeFromParent();
       for (const m of mitts) m.group.removeFromParent();
     },

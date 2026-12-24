@@ -230,7 +230,7 @@ Home Assistant, anche i suoi calendari sono letti. Gli indirizzi stanno in `cale
 (sono segreti: chi li ha può leggere il calendario).
 
 - *"Cosa ho domani?"*, *"cosa fa Mario sabato?"*: legge gli impegni.
-- *"Fammi vedere il calendario"* (chiosco): apre un calendario da parete con gli impegni della settimana. ‹ e ›
+- *"Fammi vedere il calendario"* (chiosco), o *📅 Calendario* nel menu: apre un calendario da parete con gli impegni della settimana. ‹ e ›
   sfogliano le settimane, un tocco su un giorno lo apre in grande con luogo e note.
 - *"Ogni mattina alle 8 leggimi gli impegni di oggi"*, *"la sera alle 21 dimmi cosa ha Anna domani"*: all'orario
   scelto li legge da sola (se non ce ne sono, sta zitta). *"Quali letture hai programmato?"*, *"cancella la seconda"*.
@@ -254,6 +254,24 @@ vede le novità entro un minuto e può aggiungere, spostare e cancellare (per sp
    posto dell'indirizzo iCal. Poi riavvia sofIA.
 
 `python -m sofia verify-calendar` controlla chiave, condivisione e permesso di scrittura.
+
+## Volume della musica (chiosco)
+
+Mentre suona la musica, nella barra del brano ci sono 🔉 e 🔊 (10 punti per tocco). A voce: *"alza la musica"*.
+
+## Balli
+
+*"Balla il K-pop"*: una coreografia intera di 16 battute, ripetuta due volte, con passi, colpi d'anca e occhiolino
+finale. Con la musica la mette ogni tanto anche da sola, a tempo. Sa anche *macarena*, *YMCA*, *piroetta*, *saltelli*...
+
+## Costumi delle feste (chiosco)
+
+Nei giorni di festa sofIA si veste a tema da sola: Natale (24-26 dicembre), Capodanno (31 e 1°, con l'anno nuovo sul
+cilindro), Befana, San Valentino, Carnevale (da giovedì a martedì grasso), 8 marzo, Pasqua e Pasquetta, 25 aprile e
+2 giugno, Ferragosto, Halloween. Il giorno dopo torna com'era: il look scelto nell'editor non cambia.
+
+*"Vestiti da Halloween"*, *"togliti il costume"*, *"torna normale"*: a voce vale fino a mezzanotte. Se nell'editor
+dell'avatar togli gli accessori del meteo, non si mette nemmeno i costumi (a voce sì).
 
 ## Umore e persone di casa
 

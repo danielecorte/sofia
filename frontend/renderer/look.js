@@ -25,7 +25,8 @@ const SKIP = /eyewhite|highlight|eyeline|eyelash|mouth|eyeextra/i;
 export const EARS = { '': 'Nessuna', cat: 'Gatto', fox: 'Volpe', bunny: 'Coniglio', bear: 'Orsetto' };
 export const TAILS = { '': 'Nessuna', cat: 'Gatto', fox: 'Volpe' };
 export const HORNS = { '': 'Nessuna', devil: 'Diavoletto' };
-// accessori: nel chiosco si veste secondo il meteo e la stagione (paraorecchie, sciarpa, fiocco, fiori…; accessori.js).
+// accessori: nel chiosco si veste secondo il meteo e la stagione (paraorecchie, sciarpa, fiocco, fiori…; accessori.js)
+// e nei giorni di festa a tema (feste.js).
 export const DEFAULT_LOOK = { colors: {}, head: 1, smile: 0, ears: '', tail: '', horns: '', extraColor: '#e8a05c', accessori: true };
 export const LIMITS = { head: [0.8, 1.3], smile: [0, 0.5] };
 
@@ -129,23 +130,58 @@ function shiftColor(color, from, target, k = 1) {
     THREE.MathUtils.clamp(a.l + (t.l - f.l) * k, 0, 1), THREE.SRGBColorSpace);
 }
 
+const isWhite = (p, i) => {
+  const hi = Math.max(p[i], p[i + 1], p[i + 2]), lo = Math.min(p[i], p[i + 1], p[i + 2]);
+  return lo > 150 && hi - lo < 60;
+};
+
+/** Luminosità mediana del tessuto; keepWhite se il bianco è solo una parte (se è quasi tutto, il tessuto è bianco). */
+function clothLight(p) {
+  const bins = new Uint32Array(256), all = new Uint32Array(256);
+  let n = 0, white = 0;
+  for (let i = 0; i < p.length; i += 4 * 7) {
+    if (p[i + 3] < 128) continue;
+    const l = (Math.max(p[i], p[i + 1], p[i + 2]) + Math.min(p[i], p[i + 1], p[i + 2])) >> 1;
+    n++; all[l]++;
+    if (isWhite(p, i)) white++; else bins[l]++;
+  }
+  const keepWhite = white < n * 0.8;
+  let left = (keepWhite ? n - white : n) / 2, l = 0;
+  const b = keepWhite ? bins : all;
+  while (l < 255 && (left -= b[l]) > 0) l++;
+  return { l: l / 255, keepWhite };
+}
+
 // Nuova texture con i colori portati verso `hex`: tinta sostituita, saturazione e luminosità spostate
 // rispetto alla media, così ombre, pieghe e dettagli disegnati restano. I pixel quasi grigi (bianchi,
 // neri, linee) cambiano meno.
-function recolor(tex, hex) {
+// exact: il colore viene come quello chiesto (costumi delle feste). Senza, esce più scuro: i look già scelti
+// nell'editor sono stati fatti così e devono restare uguali.
+function recolor(tex, hex, exact) {
   const { pixels, width, height, avg } = originalPixels(tex);
   const target = { h: 0, s: 0, l: 0 };
-  new THREE.Color(hex).getHSL(target);
+  new THREE.Color(hex).getHSL(target, exact ? THREE.SRGBColorSpace : undefined);
   const satScale = avg.s > 0.04 ? target.s / avg.s : 1;
   const dl = target.l - avg.l;
   const out = new ImageData(width, height);
   const d = out.data;
   const col = new THREE.Color();
   const hsl = { h: 0, s: 0, l: 0 };
+  const cloth = exact ? clothLight(pixels) : null;
   for (let i = 0; i < pixels.length; i += 4) {
     const a = pixels[i + 3];
     if (a === 0) continue;
     col.setRGB(pixels[i] / 255, pixels[i + 1] / 255, pixels[i + 2] / 255).getHSL(hsl);
+    if (exact) {
+      // Il tessuto prende il colore chiesto e tiene pieghe e ombre; il bianco (la camicia sotto il gilet) resta.
+      const k = cloth.keepWhite && isWhite(pixels, i) ? 0 : 1;
+      col.setHSL(target.h, target.s, THREE.MathUtils.clamp(target.l + (hsl.l - cloth.l) * 0.8, 0.03, 0.97));
+      d[i] = k ? col.r * 255 : pixels[i];
+      d[i + 1] = k ? col.g * 255 : pixels[i + 1];
+      d[i + 2] = k ? col.b * 255 : pixels[i + 2];
+      d[i + 3] = a;
+      continue;
+    }
     // Quanto il pixel appartiene al colore principale: i pixel con luminosità lontana dalla media e poco
     // saturi (es. la camicia bianca sotto un gilet scuro, le linee nere) cambiano poco.
     // Croma (differenza tra i canali): a differenza della saturazione HSL resta bassa anche per i quasi bianchi.
@@ -173,7 +209,7 @@ function recolor(tex, hex) {
 
 const SLOTS = ['map', 'shadeMultiplyTexture'];
 
-function setPartColor(part, hex) {
+function setPartColor(part, hex, exact = false) {
   const made = new Map(); // texture originale -> ricolorata (stessa texture usata da più materiali/slot)
   for (const m of part.materials) {
     m.userData.lookOrig ??= {
@@ -203,7 +239,7 @@ function setPartColor(part, hex) {
       const cur = m[slot];
       let next = orig;
       if (hex) {
-        if (!made.has(orig)) made.set(orig, recolor(orig, hex));
+        if (!made.has(orig)) made.set(orig, recolor(orig, hex, exact));
         next = made.get(orig);
       }
       if (cur !== next) {
@@ -225,6 +261,7 @@ export function normalizeLook(look) {
   if (/^#[0-9a-f]{6}$/i.test(look.extraColor)) out.extraColor = look.extraColor.toLowerCase();
   if (look.accessori === false) out.accessori = false;
   for (const [k, v] of Object.entries(look.colors || {})) if (/^#[0-9a-f]{6}$/i.test(v)) out.colors[k] = v.toLowerCase();
+  if (Array.isArray(look.exact)) out.exact = look.exact.map(String);   // solo per i costumi, non si salva
   for (const k of ['head', 'smile']) {
     const n = Number(look[k]);
     if (Number.isFinite(n)) out[k] = THREE.MathUtils.clamp(n, ...LIMITS[k]);
@@ -235,7 +272,7 @@ export function normalizeLook(look) {
 // Applica il look (anche più volte: ogni parte torna all'originale se il suo colore viene tolto).
 export function applyLook(vrm, look, parts = findParts(vrm)) {
   look = normalizeLook(look);
-  for (const p of parts) setPartColor(p, look.colors[p.id]);
+  for (const p of parts) setPartColor(p, look.colors[p.id], !!look.exact?.includes(p.id));
   const head = vrm.humanoid.getRawBoneNode('head');
   if (head) head.scale.setScalar(1);
   setExtras(vrm, look); // si agganciano con la testa a grandezza normale, poi crescono con lei

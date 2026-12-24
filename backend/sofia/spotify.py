@@ -50,6 +50,7 @@ ACCOUNTS_DIR = DATA_DIR / "spotify"           # un file per account: {"name": "A
 DEVICES_DIR = DATA_DIR / "soloist"            # chiosco: chiave e collegamento di ogni Spotify Soloist
 OLD_TOKEN_FILE = DATA_DIR / "spotify_token.json"  # prima versione, con un solo account
 DUCK_VOLUME = 25  # % mentre sofIA ascolta o parla (al massimo: se era già più bassa resta così)
+VOLUME_SETTLE = 10  # secondi in cui ci si fida del volume appena impostato e non di quello letto da Spotify
 KINDS = ("brano", "artista", "album", "playlist", "preferiti")
 
 
@@ -83,6 +84,7 @@ class Account:
         self.token: dict[str, Any] = token or {}
         self.state: dict | None = None   # ultimo /me/player
         self.state_at = 0.0              # quando (time.monotonic)
+        self.level_set: tuple[int, float] | None = None  # ultimo volume impostato da qui, e quando
         self.volume: int | None = None   # volume da rimettere quando lei smette di parlare, se è stato abbassato
         self._lock = threading.Lock()
 
@@ -606,8 +608,14 @@ class Spotify:
         """Volume scelto per la musica (non quello abbassato mentre sofIA parla), None se non si sa."""
         if self.current and self.current.volume is not None:
             return self.current.volume
-        acc = self.current
-        current = ((getattr(acc, "state", None) or {}).get("device") or {}).get("volume_percent") if acc else None
+        return self._level(self.current) if self.current else None
+
+    @staticmethod
+    def _level(acc: Account) -> int | None:
+        """Volume del dispositivo. Dopo un cambio Spotify riporta ancora quello vecchio per qualche secondo."""
+        if acc.level_set and time.monotonic() - acc.level_set[1] < VOLUME_SETTLE:
+            return acc.level_set[0]
+        current = ((acc.state or {}).get("device") or {}).get("volume_percent")
         return int(current) if current is not None else None
 
     def control(self, action: str, level: int | None = None) -> str:
@@ -679,7 +687,7 @@ class Spotify:
                 if self.ducked != on:
                     return  # nel frattempo ha cambiato stato: ci pensa l'altro giro
                 if on:
-                    current = ((acc.state or {}).get("device") or {}).get("volume_percent")
+                    current = self._level(acc)
                     if acc.volume is None and current is not None and current > DUCK_VOLUME:
                         acc.volume = current
                         self._set_volume(acc, DUCK_VOLUME)
@@ -704,6 +712,7 @@ class Spotify:
             print(f"[spotify] volume: {e}")
             return False
         device["volume_percent"] = level  # senza aspettare la prossima lettura
+        acc.level_set = (level, time.monotonic())
         return True
 
     # -------------------------------------------------------------- stato
@@ -772,7 +781,8 @@ class Spotify:
         item = state.get("item") or {}
         artists = ", ".join(a["name"] for a in item.get("artists", []))
         title = f"{item.get('name', '')} – {artists}" if artists else str(item.get("name", ""))
-        msg = {"type": "now_playing", "playing": bool(state.get("is_playing")), "title": title, "source": "spotify"}
+        msg = {"type": "now_playing", "playing": bool(state.get("is_playing")), "title": title, "source": "spotify",
+               "volume": self.current_volume()}
         if len(self.accounts) > 1:
             msg["account"] = self.current.name
         return msg
